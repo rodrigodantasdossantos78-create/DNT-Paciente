@@ -378,8 +378,9 @@ input[type=range]{width:100%;accent-color:var(--primary);height:32px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));z-index:130;
  background:#18181b;color:#fafafa;border:1px solid #27272a;border-radius:12px;padding:12px 16px;
  font-size:14px;font-weight:500;box-shadow:0 12px 30px rgba(9,9,11,.32);max-width:92vw;text-align:center;
- display:flex;align-items:center;gap:8px;animation:bubbleIn .3s}
+ display:flex;align-items:center;gap:8px;animation:guideFade .18s ease-out}
 html[data-theme=dark] .toast{background:#fafafa;color:#18181b;border-color:#e4e4e7}
+.toast.blue,html[data-theme=dark] .toast.blue{background:#3747b2;color:#fff;border-color:#3747b2}
 .celebrateIcon{width:72px;height:72px;border-radius:50%;background:var(--blue-soft);color:var(--blue);
  display:flex;align-items:center;justify-content:center;margin:0 auto 12px;animation:popIn .5s cubic-bezier(.2,1.5,.4,1)}
 @keyframes popIn{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
@@ -659,8 +660,8 @@ function applyTheme(){const t=DB.theme||"light";const dark=t==="dark"||(t==="sys
  const hl=$("#headLogo");if(hl)hl.src=dark?LOGO.white:LOGO.blue;const sl=$("#sideLogo");if(sl)sl.src=dark?LOGO.white:LOGO.blue;
  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=dark?"#09090b":"#3747b2"}
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>{if(DB.theme==="system")applyTheme()});
-function toast(msg,icn){const old=$(".toast");if(old)old.remove();
- const t=document.createElement("div");t.className="toast";t.innerHTML=icon(icn||"check",17)+"<span>"+esc(msg)+"</span>";
+function toast(msg,icn,cls){const old=$(".toast");if(old)old.remove();
+ const t=document.createElement("div");t.className="toast"+(cls?" "+cls:"");t.innerHTML=icon(icn||"check",17)+"<span>"+esc(msg)+"</span>";
  document.body.appendChild(t);setTimeout(()=>t.remove(),3400)}
 /* ===== confete: cai uma vez e para ===== */
 let confettiAnim=null;
@@ -861,7 +862,7 @@ function overdueReminders(d){const now=new Date(),hm=String(now.getHours()).padS
 const TABS=[["inicio","home","Início"],["posop","heart-pulse","Pós-op."],["habitos","flame","Hábitos"],
  ["consultas","calendar-days","Consultas"],["perfil","user-round","Perfil"]];
 function enterApp(first){$("#authView").classList.add("hidden");$("#appView").classList.remove("hidden");
- applyTheme();renderTab(tab,true);mountCloudFloat();
+ applyTheme();renderTab(tab,true);mountCloudFloat();maybeWelcomeNotification();
  if(first&&!D().guideDone&&!DB.guest)setTimeout(()=>startGuide(),800)}
 function goTab(t){closeSheetSilent();renderTab(t,true)}
 function closeSheetSilent(){sheetOpen=false;$("#overlay").innerHTML=""}
@@ -1214,6 +1215,13 @@ function renderNotifSettings(){const d=D(),r=d.reminders;
  +[["consulta","Consultas e confirmações","calendar-check"],["lembrete","Lembretes de hábitos","alarm-clock"],["clinica","Avisos da clínica","hospital"]]
   .map(([k,label,icn])=>'<div class="listItem"><span class="iconBox">'+icon(icn,19)+'</span><span class="grow">'+esc(label)+'</span>'
    +'<label class="switch"><input type="checkbox" data-ntype="'+k+'" '+(r.types[k]?"checked":"")+'><i></i></label></div>').join("")
+ +'<div style="border-top:1px solid var(--border);margin-top:16px;padding-top:16px">'
+ +'<h3 style="margin-bottom:4px">Testar notificação</h3>'
+ +'<p class="mut small" style="margin-bottom:10px">Veja como um aviso da clínica aparece no seu celular. Permissão do aparelho: <strong id="notifPermState">'+notifPermLabel()+'</strong></p>'
+ +'<div class="grid2"><button class="btn outline" data-act="testNotifNow">'+icon("bell-ring",16)+'Enviar agora</button>'
+ +'<button class="btn outline" data-act="testNotif2min">'+icon("timer",16)+'Enviar em 2 minutos</button></div>'
+ +'<div id="notifTestStatus" class="mut small" style="margin-top:10px">'+notifTestStatusHTML()+'</div>'
+ +'<p class="mut small" style="margin-top:10px">O teste de 2 minutos chega com o app aberto ou em segundo plano. Se fechar o app de vez, ele não chega — ainda não há servidor de avisos. No iPhone, a notificação só funciona com o app instalado na Tela de Início.</p></div>'
  +'<button class="btn primary block" data-act="saveNotif" style="margin-top:16px">Salvar</button>')}
 /* ===== Perfil + carteirinha ===== */
 let walletOpen=false,cardFlipped=false,cardRevealed=false;
@@ -3249,6 +3257,9 @@ document.addEventListener("click",async e=>{
    save();renderTab(tab,false);toast("Adiado por 30 minutos.","clock")}break;
   case "remDismiss":{D().reminderState[todayKey()+":"+t]="dismissed";save();renderTab(tab,false)}break;
   case "notifSettings":renderNotifSettings();break;
+  case "testNotifNow":testNotification(false);break;
+  case "testNotif2min":testNotification(true);break;
+  case "testNotifCancel":cancelNotifTest();break;
   case "saveNotif":{const d=D();d.reminders.quiet.on=$("#quietOn").checked;
    d.reminders.quiet.from=$("#quietFrom").value||"22:00";d.reminders.quiet.to=$("#quietTo").value||"07:00";
    $$("[data-ntype]").forEach(i=>d.reminders.types[i.dataset.ntype]=i.checked);
@@ -3400,7 +3411,7 @@ document.addEventListener("touchend",e=>{if(touchX==null)return;
      }
     }else renderTab(tab,false);
    }catch(err){}
-   toast("Atualizado");
+   toast("Atualizado","check","blue");
    refreshing=false;reset();
   },800);
  }
@@ -3438,6 +3449,63 @@ function lockPortrait(){try{
 lockPortrait();
 document.addEventListener("pointerdown",lockPortrait,{once:true});
 document.addEventListener("fullscreenchange",lockPortrait);
+
+/* ===== notificações reais do aparelho (teste) ===== */
+let swReg=null,notifTestTimer=null;
+function notifSupported(){return "Notification" in window}
+function notifPermLabel(){if(!notifSupported())return"não suportada neste navegador";
+ return Notification.permission==="granted"?"permitida":Notification.permission==="denied"?"negada":"ainda não pedida"}
+function notifTestAt(){try{return Number(localStorage.getItem("dntNotifTestAt")||0)}catch(e){return 0}}
+function notifTestStatusHTML(){const at=notifTestAt();
+ if(at&&at>Date.now()){const h=new Date(at);
+  return 'Teste agendado para as <strong>'+String(h.getHours()).padStart(2,"0")+":"+String(h.getMinutes()).padStart(2,"0")+'</strong>. Pode minimizar o app. <button class="btn ghost sm" data-act="testNotifCancel">Cancelar</button>'}
+ return ""}
+function refreshNotifTestUI(){const a=$("#notifPermState");if(a)a.textContent=notifPermLabel();
+ const b=$("#notifTestStatus");if(b)b.innerHTML=notifTestStatusHTML()}
+function registerSW(){if(!("serviceWorker" in navigator))return Promise.resolve(null);
+ if(swReg)return Promise.resolve(swReg);
+ return navigator.serviceWorker.register("sw.js").then(r=>{swReg=r;return r}).catch(()=>null)}
+async function ensureNotifPermission(){
+ if(!notifSupported()){toast("Este navegador não suporta notificações. No iPhone, instale o app na Tela de Início.","info");refreshNotifTestUI();return false}
+ if(Notification.permission==="granted")return true;
+ if(Notification.permission==="denied"){toast("Notificações negadas neste aparelho. Libere nas configurações do navegador/app e tente de novo.","info");refreshNotifTestUI();return false}
+ try{const r=await Notification.requestPermission();refreshNotifTestUI();
+  if(r!=="granted"){toast("Permissão não concedida — sem ela o aviso não aparece.","info");return false}
+  return true}catch(e){toast("Não deu para pedir a permissão agora.","info");return false}}
+async function showRealNotification(body){
+ const opts={body:body,icon:"icon.svg",badge:"icon.svg",tag:"dnt-teste",renotify:true,
+  vibrate:[120,60,120],data:{url:"./#avisos"}};
+ try{const reg=await Promise.race([registerSW(),new Promise(r=>setTimeout(()=>r(null),2500))]);
+  if(reg&&reg.showNotification){await reg.showNotification("DNT Paciente",opts);return true}}catch(e){}
+ try{const n=new Notification("DNT Paciente",opts);
+  n.onclick=()=>{try{window.focus()}catch(e){} renderAvisos();n.close()};return true}catch(e){return false}}
+async function testNotification(delayed){
+ if(!(await ensureNotifPermission()))return;
+ if(!delayed){const ok=await showRealNotification("Lembrete: sua consulta é amanhã às 14h. Toque para confirmar.");
+  toast(ok?"Notificação de teste enviada — olha aí no celular.":"Não deu para mostrar a notificação neste aparelho.","bell",ok?"blue":"");return}
+ const at=Date.now()+2*60*1000;
+ try{localStorage.setItem("dntNotifTestAt",String(at))}catch(e){}
+ scheduleNotifTest();refreshNotifTestUI();
+ toast("Teste agendado para daqui a 2 minutos. Pode minimizar o app.","timer","blue")}
+function scheduleNotifTest(){clearTimeout(notifTestTimer);const at=notifTestAt();if(!at)return;
+ const ms=at-Date.now();
+ if(ms<=0){try{localStorage.removeItem("dntNotifTestAt")}catch(e){}return}
+ notifTestTimer=setTimeout(async()=>{try{localStorage.removeItem("dntNotifTestAt")}catch(e){}
+  if(notifSupported()&&Notification.permission==="granted")
+   await showRealNotification("Lembrete: sua consulta é amanhã às 14h. Toque para confirmar.");
+  refreshNotifTestUI()},ms)}
+function cancelNotifTest(){clearTimeout(notifTestTimer);
+ try{localStorage.removeItem("dntNotifTestAt")}catch(e){}
+ refreshNotifTestUI();toast("Teste de notificação cancelado.","bell")}
+function maybeWelcomeNotification(){
+ try{if(localStorage.getItem("dntNotifWelcomeSent"))return;
+  if(!notifSupported()||Notification.permission!=="granted")return;
+  localStorage.setItem("dntNotifWelcomeSent","1");
+  setTimeout(()=>{showRealNotification("Bem-vindo ao DNT Paciente! É assim que os avisos da clínica vão aparecer aqui.")},1500);
+ }catch(e){}}
+registerSW();scheduleNotifTest();
+if("serviceWorker" in navigator)navigator.serviceWorker.addEventListener("message",e=>{
+ if(e.data&&e.data.type==="open-avisos"&&!$("#appView").classList.contains("hidden"))renderAvisos()});
 /* início */
 applyTheme();
 if(DB.session&&DB.users[DB.session])enterApp(false);
