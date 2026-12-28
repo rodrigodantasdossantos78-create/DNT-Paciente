@@ -42,7 +42,7 @@ html[data-theme=dark]{
  --shadow-xs:none;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;background:var(--background);color:var(--foreground);
+html,body{margin:0;padding:0;overflow-x:clip;background:var(--background);color:var(--foreground);
  font-family:"Geist",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
  letter-spacing:-.01em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button{font:inherit;letter-spacing:inherit;cursor:pointer;color:inherit}
@@ -62,7 +62,7 @@ html[data-theme=dark] *{scrollbar-color:#3f3f46 transparent}
 .hidden{display:none!important}
 .icn{flex:none;display:inline-block;vertical-align:middle}
 /* ===== componentes shadcn ===== */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-width:0;
  border:1px solid transparent;border-radius:calc(var(--radius) - 2px);
  height:40px;padding:0 16px;font-size:14px;font-weight:500;background:transparent;color:var(--foreground);
  transition:background .15s,color .15s,border-color .15s,box-shadow .15s,transform .1s;user-select:none}
@@ -83,6 +83,8 @@ html[data-theme=dark] .btn.primary:hover{background:color-mix(in srgb,var(--prim
 .btn.sm{height:36px;padding:0 12px;font-size:13px;border-radius:calc(var(--radius) - 4px)}
 .btn.lg{height:44px;padding:0 24px;font-size:15px}
 .btn.block{width:100%}
+.grid2>.btn,.row>.btn.grow{white-space:normal;text-align:center;line-height:1.25;padding-left:10px;padding-right:10px}
+.grid2>.btn.lg{height:auto;min-height:44px;padding-top:8px;padding-bottom:8px}
 .btn.icon{width:40px;padding:0}
 .btn.icon.sm{width:36px}
 .btn.round{border-radius:99px}
@@ -168,8 +170,8 @@ button.listItem:active{background:var(--accent)}
  background:var(--card);border:3px solid var(--border)}
 .timeline .ev.done:before{border-color:var(--ok);background:var(--ok)}
 .timeline .ev.now:before{border-color:var(--primary);background:var(--primary)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .notice{position:relative}
 .notice.unread{background:color-mix(in srgb,var(--blue) 5%,var(--card))}
 .notice.unread:before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:99px;background:var(--primary)}
@@ -192,17 +194,22 @@ button.listItem:active{background:var(--accent)}
 .skipBtn{border:0;background:rgba(255,255,255,.14);color:#fff;height:34px;padding:0 16px;border-radius:99px;
  font-size:13.5px;font-weight:600;backdrop-filter:blur(6px)}
 .skipBtn:active{background:rgba(255,255,255,.24)}
-.wPanel{margin-top:14px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);
+.wPanel{flex:1;display:flex;flex-direction:column;margin-top:14px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);
  border-radius:24px;padding:20px 18px 22px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.wPanel+.grow{flex:none;height:0}
 .bubble{background:#fff;color:#18181b;border-radius:16px;padding:12px 14px;font-size:14.5px;line-height:1.5;
  position:relative;box-shadow:0 8px 22px rgba(9,9,11,.18);animation:bubbleIn .5s cubic-bezier(.2,1.35,.4,1)}
 .bubble:after{content:"";position:absolute;left:34px;bottom:-7px;border:8px solid transparent;border-top-color:#fff;border-bottom:0}
 @keyframes bubbleIn{from{opacity:0;transform:translateY(10px) scale(.94)}to{opacity:1;transform:none}}
 .cloudSlot{position:relative;flex:none}
 .cloudSlot canvas{width:100%;height:100%;display:block;aspect-ratio:1}
-.wHero{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;max-width:100%}
-.wHero.withBuddy{gap:2px}
-.wHero.withBuddy .logoW{width:102px;max-width:32%}
+.wHero{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;max-width:100%;flex:1;min-height:0;padding:12px 0}
+/* só a telinha 2 (bonequinho): trio proporcional, logo inteira e nuvem longe da beirada */
+.wHero.withBuddy{gap:8px;padding:0 6px}
+.wHero.withBuddy .cloudSlot{width:25%!important;height:auto!important;aspect-ratio:1}
+.wHero.withBuddy .buddyWrap{flex:0 1 31%;min-width:0}
+.wHero.withBuddy .buddySvg{width:100%;height:auto;display:block}
+.wHero.withBuddy .logoW{width:30%;max-width:none;flex:none}
 .wHero .logoW{width:196px;max-width:56%;display:block}
 .wHero .logoW.big{width:228px;max-width:62%}
 .areaTag{display:flex;justify-content:center;margin-top:14px}
@@ -252,11 +259,11 @@ header.top .ttl{font-weight:600;font-size:15px;letter-spacing:-.015em}
  display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid var(--background)}
 main{padding:20px 16px 112px}
 .pageHead{margin-bottom:16px}
-nav.bottom{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:480px;z-index:30;
+nav.bottom{position:fixed;left:0;right:0;margin:0 auto;bottom:0;width:100%;max-width:480px;z-index:30;
  display:flex;background:color-mix(in srgb,var(--card) 88%,transparent);
  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
  border-top:1px solid var(--border);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
-nav.bottom button{flex:1;border:0;background:none;color:var(--muted-foreground);font-size:11px;font-weight:500;
+nav.bottom button{flex:1;min-width:0;border:0;background:none;color:var(--muted-foreground);font-size:11px;font-weight:500;
  display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0 5px;border-radius:10px;transition:color .15s}
 nav.bottom button.on{color:var(--blue);font-weight:600}
 /* hábitos */
@@ -276,7 +283,7 @@ nav.bottom button.on{color:var(--blue);font-weight:600}
 .week .bar{width:100%;max-width:26px;background:var(--secondary);border-radius:7px;position:relative;overflow:hidden;height:56px}
 .week .bar i{position:absolute;bottom:0;left:0;right:0;background:var(--primary);border-radius:7px;transition:height .45s}
 .week .d.today{color:var(--blue);font-weight:700}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .cal i{aspect-ratio:1;border-radius:9px;background:var(--secondary);display:flex;align-items:center;justify-content:center;
  font-size:11.5px;font-style:normal;color:var(--muted-foreground)}
 .cal i.full{background:var(--primary);color:var(--primary-foreground);font-weight:700}
@@ -300,14 +307,21 @@ nav.bottom button.on{color:var(--blue);font-weight:600}
 .timerBig{font-size:56px;font-weight:700;letter-spacing:-.03em;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1}
 input[type=range]{width:100%;accent-color:var(--primary);height:32px}
 /* carteirinha / carteira */
-.wallet{position:relative;margin-top:4px}
+.wallet{position:relative;margin-top:4px;isolation:isolate}
 .walletPocket{background:linear-gradient(165deg,#3f3f46,#27272a 60%,#1c1c1f);border-radius:20px;
- padding:14px;color:#e4e4e7;position:relative;overflow:hidden;box-shadow:0 14px 30px rgba(9,9,11,.22)}
+ padding:14px;color:#e4e4e7;position:relative;z-index:2;overflow:hidden;box-shadow:0 14px 30px rgba(9,9,11,.22);
+ max-height:260px;min-height:198px;opacity:1;transition:max-height .55s cubic-bezier(.2,.9,.3,1),min-height .55s cubic-bezier(.2,.9,.3,1),opacity .35s ease,padding .55s cubic-bezier(.2,.9,.3,1),box-shadow .35s ease}
 .walletPocket:before{content:"";position:absolute;left:0;right:0;top:0;height:30px;
  background:radial-gradient(circle at 50% -16px,transparent 28px,rgba(255,255,255,.07) 29px,transparent 30px)}
 .stitch{border:1.5px dashed rgba(255,255,255,.32);border-radius:14px;padding:38px 12px 12px;position:relative}
-.peek{margin:0 12px -124px;position:relative;z-index:1;transition:margin .5s cubic-bezier(.2,.9,.3,1.12)}
-.wallet.open .peek{margin-bottom:14px}
+/* Cartão ATRÁS da frente da carteira: fechada, só o topo aparece saindo dela. */
+.peek{margin:0 12px;position:relative;z-index:1;height:56px;transition:height .55s cubic-bezier(.2,.9,.3,1)}
+.peek .ccard{position:absolute;top:0;left:0;right:0}
+.wallet:not(.open){overflow:hidden;border-radius:20px}
+.wallet:not(.open) .ccard{box-shadow:none;cursor:pointer}
+.wallet.open .peek{height:auto;margin-bottom:0}
+.wallet.open .peek .ccard{position:relative}
+.wallet.open .walletPocket{max-height:0;min-height:0;opacity:0;padding-top:0;padding-bottom:0;box-shadow:none;pointer-events:none}
 .ccard{background:linear-gradient(135deg,#4657c9,#3747b2 48%,#2a3590);color:#fff;border-radius:18px;
  padding:18px;position:relative;overflow:hidden;min-height:200px;cursor:pointer;
  box-shadow:0 16px 34px rgba(55,71,178,.38);transform-style:preserve-3d;will-change:transform}
@@ -369,7 +383,7 @@ html[data-theme=dark] .toast{background:#fafafa;color:#18181b;border-color:#e4e4
  display:flex;align-items:center;justify-content:center;margin:0 auto 12px;animation:popIn .5s cubic-bezier(.2,1.5,.4,1)}
 @keyframes popIn{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:scale(1)}}
 .qrBox{background:#fff;border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;justify-content:center}
-.odont{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}
+.odont{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
 .odont i{aspect-ratio:.82;border:1.5px solid var(--border);border-radius:7px 7px 10px 10px;background:var(--card);
  display:flex;align-items:center;justify-content:center;font-size:9.5px;font-style:normal;color:var(--muted-foreground);font-weight:600}
 .odont i.treated{background:var(--blue-soft);border-color:var(--primary);color:var(--blue)}
@@ -1179,7 +1193,22 @@ function renderPerfil(){const d=D(),p=d.profile,theme=DB.theme||"light";
    :'<button class="listItem" data-act="deleteAccount" style="color:var(--destructive)"><span class="iconBox" style="background:color-mix(in srgb,var(--destructive) 10%,transparent);color:var(--destructive)">'+icon("trash-2",19)+'</span><span class="grow"><strong>Deletar minha conta</strong></span></button>')
  +"</div>";
  const ct=$("#cloudToggle");if(ct)ct.addEventListener("change",()=>{D().showCloud=ct.checked;save();mountCloudFloat()});
+ const we=$("#walletEl");if(we&&!walletOpen)we.addEventListener("click",()=>animateWallet(true));
  bindCardTilt()}
+let walletAnimating=false;
+function animateWallet(open){
+ if(walletAnimating||walletOpen===open)return;
+ const w=$("#walletEl"),peek=w&&w.querySelector(".peek"),card=w&&w.querySelector("#ccard");
+ walletOpen=open;if(!open)cardFlipped=false;
+ if(!w||!peek||!card){renderPerfil();return}
+ walletAnimating=true;
+ const cardH=card.offsetHeight,PEEK=56;
+ if(!open){card.classList.remove("flipped","tilting");card.style.transform=""}
+ peek.style.height=(open?PEEK:cardH)+"px";
+ void peek.offsetHeight;
+ requestAnimationFrame(()=>{w.classList.toggle("open",open);
+  peek.style.height=(open?cardH:PEEK)+"px"});
+ setTimeout(()=>{walletAnimating=false;renderPerfil()},590)}
 function bindCardTilt(){const card=$("#ccard");if(!card||!walletOpen)return;
  let downAt=0,moved=false;
  const move=e=>{const r=card.getBoundingClientRect();
@@ -3156,8 +3185,8 @@ document.addEventListener("click",async e=>{
    p.cardNumber=$("#mdCard").value.trim();p.cardValid=$("#mdValid").value.trim();
    p.clinic=$("#mdClinic").value.trim();p.dentist=$("#mdDentist").value.trim();p.treatment=$("#mdTreatment").value.trim();
    if(me())me().name=p.name;save();closeModal();renderTab("perfil",false);toast("Dados salvos.","check")}break;
-  case "walletOpen":walletOpen=true;renderPerfil();break;
-  case "walletClose":walletOpen=false;cardFlipped=false;renderPerfil();break;
+  case "walletOpen":animateWallet(true);break;
+  case "walletClose":animateWallet(false);break;
   case "cardEye":e.stopPropagation();cardRevealed=!cardRevealed;renderPerfil();break;
   case "guide":removeCloudFloat();startGuide();break;
   case "guideNext":guideIdx++;showGuide();break;
