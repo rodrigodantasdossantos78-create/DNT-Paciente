@@ -1221,7 +1221,7 @@ function renderNotifSettings(){const d=D(),r=d.reminders;
  +'<div class="grid2"><button class="btn outline" data-act="testNotifNow">'+icon("bell-ring",16)+'Enviar agora</button>'
  +'<button class="btn outline" data-act="testNotif2min">'+icon("timer",16)+'Enviar em 2 minutos</button></div>'
  +'<div id="notifTestStatus" class="mut small" style="margin-top:10px">'+notifTestStatusHTML()+'</div>'
- +'<p class="mut small" style="margin-top:10px">O teste de 2 minutos chega com o app aberto ou em segundo plano. Se fechar o app de vez, ele não chega — ainda não há servidor de avisos. No iPhone, a notificação só funciona com o app instalado na Tela de Início.</p></div>'
+ +'<p class="mut small" style="margin-top:10px">'+notifTestNote()+'</p></div>'
  +'<button class="btn primary block" data-act="saveNotif" style="margin-top:16px">Salvar</button>')}
 /* ===== Perfil + carteirinha ===== */
 let walletOpen=false,cardFlipped=false,cardRevealed=false;
@@ -3452,9 +3452,20 @@ document.addEventListener("fullscreenchange",lockPortrait);
 
 /* ===== notificações reais do aparelho (teste) ===== */
 let swReg=null,notifTestTimer=null;
-function notifSupported(){return "Notification" in window}
-function notifPermLabel(){if(!notifSupported())return"não suportada neste navegador";
- return Notification.permission==="granted"?"permitida":Notification.permission==="denied"?"negada":"ainda não pedida"}
+function nativeNotif(){try{const n=window.DNTNative;
+ if(n&&typeof n.notifyNow==="function"&&typeof n.schedule==="function")return n}catch(e){}
+ return null}
+function notifSupported(){return !!nativeNotif()||"Notification" in window}
+function notifPermState(){const n=nativeNotif();
+ if(n){try{return n.permissionState()}catch(e){return"default"}}
+ if(!("Notification" in window))return"unsupported";
+ return Notification.permission}
+function notifPermLabel(){const st=notifPermState();
+ if(st==="unsupported")return"não suportada neste navegador — use o Chrome instalado ou o APK atualizado";
+ return st==="granted"?"permitida":st==="denied"?"negada":"ainda não pedida"}
+function notifTestNote(){if(nativeNotif())
+  return"No APK o teste de 2 minutos chega mesmo com o app fechado e sem internet, porque fica agendado no aparelho.";
+ return"O teste de 2 minutos chega com o app aberto ou em segundo plano. Se fechar a aba de vez, ele não chega — ainda não há servidor de avisos. No APK atualizado ele chega mesmo fechado. No iPhone, a notificação só funciona com o app instalado na Tela de Início."}
 function notifTestAt(){try{return Number(localStorage.getItem("dntNotifTestAt")||0)}catch(e){return 0}}
 function notifTestStatusHTML(){const at=notifTestAt();
  if(at&&at>Date.now()){const h=new Date(at);
@@ -3466,13 +3477,25 @@ function registerSW(){if(!("serviceWorker" in navigator))return Promise.resolve(
  if(swReg)return Promise.resolve(swReg);
  return navigator.serviceWorker.register("sw.js").then(r=>{swReg=r;return r}).catch(()=>null)}
 async function ensureNotifPermission(){
- if(!notifSupported()){toast("Este navegador não suporta notificações. No iPhone, instale o app na Tela de Início.","info");refreshNotifTestUI();return false}
+ const nat=nativeNotif();
+ if(nat){const st=notifPermState();
+  if(st==="granted")return true;
+  if(st==="denied"){toast("Notificações negadas neste aparelho. Libere em Configurações do Android > Apps > DNT Paciente > Notificações e tente de novo.","info");refreshNotifTestUI();return false}
+  try{nat.requestPermission()}catch(e){}
+  for(let i=0;i<100;i++){await new Promise(r=>setTimeout(r,300));
+   const now=notifPermState();refreshNotifTestUI();
+   if(now==="granted")return true;
+   if(now==="denied")break}
+  toast("Permissão não concedida — sem ela o aviso não aparece.","info");refreshNotifTestUI();return false}
+ if(!notifSupported()){toast("Este navegador não suporta notificações. Abra no Chrome e instale na Tela de Início, ou use o APK atualizado do DNT Paciente. No iPhone, instale na Tela de Início pelo Safari.","info");refreshNotifTestUI();return false}
  if(Notification.permission==="granted")return true;
  if(Notification.permission==="denied"){toast("Notificações negadas neste aparelho. Libere nas configurações do navegador/app e tente de novo.","info");refreshNotifTestUI();return false}
  try{const r=await Notification.requestPermission();refreshNotifTestUI();
   if(r!=="granted"){toast("Permissão não concedida — sem ela o aviso não aparece.","info");return false}
   return true}catch(e){toast("Não deu para pedir a permissão agora.","info");return false}}
 async function showRealNotification(body){
+ const nat=nativeNotif();
+ if(nat){try{nat.notifyNow("DNT Paciente",body);return true}catch(e){return false}}
  const opts={body:body,icon:"icon.svg",badge:"icon.svg",tag:"dnt-teste",renotify:true,
   vibrate:[120,60,120],data:{url:"./#avisos"}};
  try{const reg=await Promise.race([registerSW(),new Promise(r=>setTimeout(()=>r(null),2500))]);
@@ -3485,21 +3508,24 @@ async function testNotification(delayed){
   toast(ok?"Notificação de teste enviada — olha aí no celular.":"Não deu para mostrar a notificação neste aparelho.","bell",ok?"blue":"");return}
  const at=Date.now()+2*60*1000;
  try{localStorage.setItem("dntNotifTestAt",String(at))}catch(e){}
+ const nat=nativeNotif();
+ if(nat){try{nat.schedule("DNT Paciente","Lembrete: sua consulta é amanhã às 14h. Toque para confirmar.",2*60*1000)}catch(e){}}
  scheduleNotifTest();refreshNotifTestUI();
- toast("Teste agendado para daqui a 2 minutos. Pode minimizar o app.","timer","blue")}
+ toast(nat?"Teste agendado para daqui a 2 minutos. Pode fechar o app.":"Teste agendado para daqui a 2 minutos. Pode minimizar o app.","timer","blue")}
 function scheduleNotifTest(){clearTimeout(notifTestTimer);const at=notifTestAt();if(!at)return;
  const ms=at-Date.now();
  if(ms<=0){try{localStorage.removeItem("dntNotifTestAt")}catch(e){}return}
  notifTestTimer=setTimeout(async()=>{try{localStorage.removeItem("dntNotifTestAt")}catch(e){}
-  if(notifSupported()&&Notification.permission==="granted")
+  if(!nativeNotif()&&notifSupported()&&Notification.permission==="granted")
    await showRealNotification("Lembrete: sua consulta é amanhã às 14h. Toque para confirmar.");
   refreshNotifTestUI()},ms)}
 function cancelNotifTest(){clearTimeout(notifTestTimer);
+ const nat=nativeNotif();if(nat){try{nat.cancelScheduled()}catch(e){}}
  try{localStorage.removeItem("dntNotifTestAt")}catch(e){}
  refreshNotifTestUI();toast("Teste de notificação cancelado.","bell")}
 function maybeWelcomeNotification(){
  try{if(localStorage.getItem("dntNotifWelcomeSent"))return;
-  if(!notifSupported()||Notification.permission!=="granted")return;
+  if(notifPermState()!=="granted")return;
   localStorage.setItem("dntNotifWelcomeSent","1");
   setTimeout(()=>{showRealNotification("Bem-vindo ao DNT Paciente! É assim que os avisos da clínica vão aparecer aqui.")},1500);
  }catch(e){}}
