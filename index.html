@@ -403,7 +403,8 @@ html[data-theme=dark] .odont i.watch{background:#3a2c07;color:#fbbf24}
 #ptr .ptrArc{transform-origin:50% 50%}
 #ptr.spinning .ptrArc{animation:ptrSpin .7s linear infinite}
 @keyframes ptrSpin{to{transform:rotate(360deg)}}
-@media(max-width:767px){html,body{overscroll-behavior-y:contain}.sheet{overscroll-behavior:contain}}
+@media(max-width:767px){html,body{overscroll-behavior-y:contain}.sheet{overscroll-behavior:contain}
+ #headAvatar.hideOnPerfil{display:none}}
 /* ===== sidebar (computador) + trava de vertical ===== */
 #sideNav{display:none}
 #rotateGuard{display:none}
@@ -874,6 +875,7 @@ function renderTab(t,top){tab=t;const d=D();
  $("#bellBtn").innerHTML=icon("bell",20)+'<span class="n hidden" id="bellN"></span>';
  const p=d.profile;
  $("#headAvatar").innerHTML=p.photo?'<img src="'+p.photo+'" alt="">':esc((p.name||"P").trim().charAt(0).toUpperCase()||"P");
+ $("#headAvatar").classList.toggle("hideOnPerfil",t==="perfil");
  const n=unreadCount(),bn=$("#bellN");if(bn){bn.textContent=n;bn.classList.toggle("hidden",!n)}
  ({inicio:renderInicio,posop:renderPosop,habitos:renderHabitos,consultas:renderConsultas,perfil:renderPerfil}[t])();
  mountCloudFloat();
