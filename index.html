@@ -365,13 +365,14 @@ input[type=range]{width:100%;accent-color:var(--primary);height:32px}
 .cloudPanel .btn{background:#fff;color:#3747b2;border-color:#fff}
 .cloudPanel .btn:hover{background:#eef0fa}
 .guideBox{position:fixed;z-index:90;border:2.5px dashed var(--primary);border-radius:14px;pointer-events:none;
- transition:all .38s cubic-bezier(.2,.9,.3,1);box-shadow:0 0 0 9999px rgba(9,9,11,.48)}
+ box-shadow:0 0 0 9999px rgba(9,9,11,.48)}
 .guideCursor{position:fixed;z-index:92;pointer-events:none;color:#fff;filter:drop-shadow(0 3px 6px rgba(9,9,11,.45));
- transition:all .38s cubic-bezier(.2,.9,.3,1);animation:cursorTap 1.2s ease-in-out infinite}
+ animation:cursorTap 1.2s ease-in-out infinite}
 @keyframes cursorTap{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(-3px,-3px) scale(.9)}}
 .guideTip{position:fixed;z-index:91;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));
  width:min(404px,92vw);background:#3747b2;color:#fff;border-radius:20px;padding:18px;
- box-shadow:0 18px 42px rgba(9,9,11,.4);animation:bubbleIn .35s cubic-bezier(.2,1.3,.4,1)}
+ box-shadow:0 18px 42px rgba(9,9,11,.4);animation:guideFade .18s ease-out}
+@keyframes guideFade{from{opacity:0}to{opacity:1}}
 .guideTip .btn{background:#fff;color:#3747b2;border-color:#fff}
 .guideTip .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));z-index:130;
@@ -3154,8 +3155,9 @@ const GUIDE=[
  {tab:"consultas",sel:"#main",t:"Consultas",s:"Quando a clínica agendar, sua consulta aparece aqui com preparo e confirmação."},
  {tab:"inicio",sel:"#bellBtn",t:"Avisos da clínica",s:"O sino guarda os avisos do doutor. Sem chat: você responde pelos botões."},
  {tab:"perfil",sel:".wallet",t:"Perfil e carteirinha",s:"Sua carteirinha digital mora na carteira. Tira, arrasta para o holograma e toca para virar."}];
-let guideIdx=-1;
-function endGuideEls(){$$(".guideBox,.guideTip,.guideCursor").forEach(e=>e.remove())}
+let guideIdx=-1,guideRAF=0;
+function endGuideEls(){if(guideRAF)cancelAnimationFrame(guideRAF);guideRAF=0;
+ $$(".guideBox,.guideTip,.guideCursor").forEach(e=>e.remove())}
 function startGuide(){guideIdx=0;removeCloudFloat();showGuide()}
 function showGuide(){endGuideEls();
  if(guideIdx<0||guideIdx>=GUIDE.length){guideIdx=-1;D().guideDone=true;save();mountCloudFloat();
@@ -3164,16 +3166,21 @@ function showGuide(){endGuideEls();
  if(tab!==g.tab)renderTab(g.tab,true);
  setTimeout(()=>{const el=document.querySelector(innerWidth>=1024&&g.sel==="nav.bottom"?"#sideNav":g.sel);
   if(el)el.scrollIntoView({block:"center",behavior:"smooth"});
-  setTimeout(()=>{const r=el?el.getBoundingClientRect():{left:16,top:120,width:innerWidth-32,height:120};
-   const box=document.createElement("div");box.className="guideBox";
-   const pad=7;box.style.left=(r.left-pad)+"px";box.style.top=(r.top-pad)+"px";
-   box.style.width=(r.width+pad*2)+"px";box.style.height=(Math.min(r.height,innerHeight*.55)+pad*2)+"px";
+  {const box=document.createElement("div");box.className="guideBox";
    document.body.appendChild(box);
    const cur=document.createElement("div");cur.className="guideCursor";
    cur.innerHTML=icon("mouse-pointer-2",30);
-   cur.style.left=Math.min(innerWidth-44,r.left+r.width-26)+"px";
-   cur.style.top=(r.top+Math.min(r.height,innerHeight*.55)-8)+"px";
    document.body.appendChild(cur);
+   /* destaque e cursor acompanham o elemento em tempo real (scroll, resize, animacoes) */
+   const track=()=>{const r=el?el.getBoundingClientRect()
+     :{left:16,top:120,width:innerWidth-32,height:120};
+    const pad=7,h=Math.min(r.height,innerHeight*.55);
+    box.style.left=(r.left-pad)+"px";box.style.top=(r.top-pad)+"px";
+    box.style.width=(r.width+pad*2)+"px";box.style.height=(h+pad*2)+"px";
+    cur.style.left=Math.min(innerWidth-44,r.left+r.width-26)+"px";
+    cur.style.top=(r.top+h-8)+"px";
+    guideRAF=requestAnimationFrame(track)};
+   track();
    const tip=document.createElement("div");tip.className="guideTip";
    tip.innerHTML='<div class="row" style="gap:10px"><div class="cloudSlot" id="gCloud" style="width:48px;height:48px"></div>'
    +'<div class="grow"><div style="font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.8">Passo '+(guideIdx+1)+" de "+GUIDE.length+"</div>"
@@ -3182,7 +3189,7 @@ function showGuide(){endGuideEls();
    +'<div class="row"><button class="btn ghost" data-act="guideEnd">Pular</button><span class="grow"></span>'
    +(guideIdx>0?'<button class="btn ghost" data-act="guidePrev">Anterior</button>':"")
    +'<button class="btn" data-act="guideNext">'+(guideIdx===GUIDE.length-1?"Terminar":"Próximo")+icon("chevron-right",16)+"</button></div>";
-   document.body.appendChild(tip);Cloud.place($("#gCloud"));Cloud.react(17)},el?380:0)},60)}
+   document.body.appendChild(tip);Cloud.place($("#gCloud"));Cloud.react(17)}},60)}
 /* ===== lembretes (ajustes) ===== */
 function renderReminders(){const d=D(),r=d.reminders;
  openModal('<h2 style="padding-right:36px">Lembretes inteligentes</h2>'
