@@ -394,6 +394,16 @@ html[data-theme=dark] .odont i.watch{background:#3a2c07;color:#fbbf24}
 .stars button{border:0;background:none;color:#d4d4d8;padding:4px}
 .stars button.on{color:#f59e0b}
 
+/* ===== puxar pra atualizar (só celular) ===== */
+#ptr{position:fixed;top:calc(env(safe-area-inset-top) + 64px);left:50%;z-index:70;width:40px;height:40px;
+ border-radius:50%;background:#fff;border:1px solid var(--border);box-shadow:0 8px 24px rgba(9,9,11,.18);
+ display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;
+ transform:translate(-50%,-64px)}
+#ptr svg{display:block}
+#ptr .ptrArc{transform-origin:50% 50%}
+#ptr.spinning .ptrArc{animation:ptrSpin .7s linear infinite}
+@keyframes ptrSpin{to{transform:rotate(360deg)}}
+@media(max-width:767px){html,body{overscroll-behavior-y:contain}.sheet{overscroll-behavior:contain}}
 /* ===== sidebar (computador) + trava de vertical ===== */
 #sideNav{display:none}
 #rotateGuard{display:none}
@@ -488,6 +498,7 @@ html[data-theme=dark] .odont i.watch{background:#3a2c07;color:#fbbf24}
   </section>
 </div>
 <div id="overlay"></div>
+<div id="ptr" aria-hidden="true"><svg class="ptrArc" width="22" height="22" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="#e4e4e7" stroke-width="2.6"/><path d="M21 12a9 9 0 0 0-9-9" stroke="#3747b2" stroke-width="2.6" stroke-linecap="round"/></svg></div>
 <div id="rotateGuard" role="alert" aria-live="polite"><div class="rgIcon"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg></div><h2>Vire o celular para a vertical</h2><p>O DNT Paciente foi feito para usar em pé, na vertical. Vire o aparelho de volta que você continua de onde estava.</p></div>
 <canvas id="confettiCv" class="hidden"></canvas>
 <script>
@@ -3336,6 +3347,80 @@ document.addEventListener("touchend",e=>{if(touchX==null)return;
  const idx=TABS.findIndex(([k])=>k===tab);
  const next=dx<0?Math.min(TABS.length-1,idx+1):Math.max(0,idx-1);
  if(next!==idx)renderTab(TABS[next][0],true)},{passive:true});
+/* ===== puxar pra atualizar: bolinha no topo (só celular) ===== */
+(function(){
+ const ptr=$("#ptr");if(!ptr)return;
+ const arc=ptr.querySelector(".ptrArc");
+ const TH=60,MAX=110;
+ let startX=0,startY=0,pull=0,active=false,refreshing=false,suppressClick=false;
+ function eligible(e){
+  if(innerWidth>=768||refreshing)return false;
+  if($("#appView").classList.contains("hidden"))return false;
+  if(typeof guideIdx!=="undefined"&&guideIdx>=0)return false;
+  if($("#overlay").querySelector(".modalWrap"))return false;
+  if($("#cloudPanel"))return false;
+  const t=e.target;
+  if(t.closest&&t.closest("#cloudFloat,.ccard,input,select,textarea,[contenteditable]"))return false;
+  const sheet=$("#sheetEl");
+  if(sheet)return sheet.contains(t)&&sheet.scrollTop<=0;
+  return (window.scrollY||document.documentElement.scrollTop)<=0;
+ }
+ function setPull(p,animate){
+  pull=p;
+  ptr.style.transition=animate?"transform .28s cubic-bezier(.2,.9,.3,1),opacity .28s":"none";
+  ptr.style.transform="translate(-50%,"+(-64+Math.min(p,MAX)*0.9)+"px)";
+  ptr.style.opacity=p>6?String(Math.min(1,(p-6)/26)):"0";
+  if(!refreshing)arc.style.transform="rotate("+(p*3)+"deg)";
+ }
+ function reset(){ptr.classList.remove("spinning");setPull(0,true)}
+ function refresh(){
+  refreshing=true;arc.style.transform="";ptr.classList.add("spinning");setPull(72,true);
+  setTimeout(()=>{
+   try{
+    const sheet=$("#sheetEl");
+    if(sheet&&sheetOpen){
+     const h=sheet.querySelector(".sheetHead h1,.sheetHead h2");
+     const title=h?h.textContent.trim():"";
+     if(title==="Avisos")renderAvisos();
+     else{
+      let done=false;
+      if(typeof DEMO_AREAS!=="undefined"&&typeof renderArea==="function"){
+       for(const k in DEMO_AREAS){if(DEMO_AREAS[k][0]===title){renderArea(k);done=true;break}}
+      }
+      if(!done)renderTab(tab,false);
+     }
+    }else renderTab(tab,false);
+   }catch(err){}
+   toast("Atualizado");
+   refreshing=false;reset();
+  },800);
+ }
+ document.addEventListener("touchstart",e=>{
+  active=false;pull=0;
+  if(e.touches.length!==1||!eligible(e))return;
+  startX=e.touches[0].clientX;startY=e.touches[0].clientY;active=true;
+ },{passive:true});
+ document.addEventListener("touchmove",e=>{
+  if(!active||e.touches.length!==1)return;
+  const dx=e.touches[0].clientX-startX,dy=e.touches[0].clientY-startY;
+  if(Math.abs(dx)>Math.abs(dy)&&pull<10){active=false;reset();return}
+  if(dy<=0){if(pull>0)setPull(0,false);return}
+  const sheet=$("#sheetEl");
+  if(sheet?sheet.scrollTop>0:(window.scrollY||document.documentElement.scrollTop)>0){active=false;reset();return}
+  if(dy>8)e.preventDefault();
+  setPull(Math.min(MAX,dy*0.55),false);
+ },{passive:false});
+ function end(){
+  if(!active)return;active=false;
+  if(pull>12){suppressClick=true;setTimeout(()=>{suppressClick=false},400)}
+  if(pull>=TH)refresh();else reset();
+ }
+ document.addEventListener("touchend",end,{passive:true});
+ document.addEventListener("touchcancel",()=>{active=false;if(!refreshing)reset()},{passive:true});
+ document.addEventListener("click",e=>{
+  if(suppressClick){suppressClick=false;e.preventDefault();e.stopPropagation()}
+ },true);
+})();
 /* trava na vertical quando o navegador permite (app instalado/fullscreen) */
 function lockPortrait(){try{
  const standalone=matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches||navigator.standalone||document.fullscreenElement;
