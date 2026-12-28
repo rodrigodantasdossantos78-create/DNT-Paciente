@@ -257,7 +257,7 @@ header.top .ttl{font-weight:600;font-size:15px;letter-spacing:-.015em}
 .iconBtn .n{position:absolute;top:-6px;right:-6px;background:var(--destructive);color:#fff;
  font-size:10.5px;font-weight:700;min-width:18px;height:18px;border-radius:99px;
  display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid var(--background)}
-main{padding:20px 16px 112px}
+main{padding:20px 16px calc(72px + env(safe-area-inset-bottom))}
 .pageHead{margin-bottom:16px}
 nav.bottom{position:fixed;left:0;right:0;margin:0 auto;bottom:0;width:100%;max-width:480px;z-index:30;
  display:flex;background:color-mix(in srgb,var(--card) 88%,transparent);
@@ -344,7 +344,7 @@ input[type=range]{width:100%;accent-color:var(--primary);height:32px}
  display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
 /* overlays */
 .sheet{position:fixed;inset:0;z-index:60;background:var(--background);overflow-y:auto;animation:sheetIn .28s cubic-bezier(.2,.9,.3,1)}
-.sheet .inner{max-width:480px;margin:0 auto;padding:16px 16px 64px}
+.sheet .inner{max-width:480px;margin:0 auto;padding:16px 16px calc(12px + env(safe-area-inset-bottom))}
 @keyframes sheetIn{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
 .modalWrap{position:fixed;inset:0;z-index:80;background:rgba(9,9,11,.55);display:flex;align-items:flex-end;justify-content:center;animation:fadeIn .2s}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
@@ -415,7 +415,7 @@ html[data-theme=dark] .odont i.watch{background:#3a2c07;color:#fbbf24}
  #authView{align-items:center}
  .authCard{max-width:560px;margin:24px;border-radius:28px;min-height:calc(100dvh - 48px);
   box-shadow:0 24px 60px rgba(9,9,11,.35)}
- .sheet .inner{max-width:680px}
+ .sheet .inner{max-width:680px;padding:16px 16px 64px}
  .modal{max-width:560px}
 }
 /* ===== computador ===== */
