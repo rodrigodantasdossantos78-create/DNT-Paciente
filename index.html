@@ -1006,12 +1006,12 @@ function renderPosop(){const d=D(),k=todayKey(),care=d.postop.care[k]||{};
  +scaleRow("painRange","Dor","zap",pain,["Sem dor","Dor forte"])
  +scaleRow("swRange","Inchaço","circle-alert",sw,["Nenhum","Muito inchado"])
  +scaleRow("blRange","Sangramento","droplets",bl,["Nenhum","Sangrando bastante"])
- +'<button class="btn primary block" data-act="saveSymptoms">'+icon("check",17)+"Registrar como estou</button>"
- +(pain!=null&&pain>=7?'<div class="row" style="margin-top:12px;color:var(--destructive);font-size:13.5px">'+icon("triangle-alert",17)+"<span>Dor alta registrada. Se persistir ou piorar, avise a clínica.</span></div>":"")
+ +'<button class="btn primary block" data-act="saveSymptoms" id="saveSymptomsBtn">'+icon("check",17)+"Registrar como estou</button>"
+ +'<div id="symptomsWarn">'+(pain!=null&&pain>=7?'<div class="row" style="margin-top:12px;color:var(--destructive);font-size:13.5px">'+icon("triangle-alert",17)+"<span>Dor alta registrada. Se persistir ou piorar, avise a clínica.</span></div>":"")+"</div>"
  +"</div>"
  +'<div class="card"><h2>Diário de dor — 7 dias</h2><div class="week" style="margin-top:10px">'
  +last7.map(day=>{const v=d.postop.pain[day];const h=v==null?4:Math.max(8,v*10);
-   return '<div class="d'+(day===k?" today":"")+'"><span>'+(v==null?"—":v)+'</span><div class="bar"><i style="height:'+h+'%;'+(v>=7?"background:var(--destructive)":v>=4?"background:var(--warn)":"")+'"></i></div><span>'+new Date(day+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"narrow"})+"</span></div>"}).join("")
+   return '<div class="d'+(day===k?" today":"")+'"><span'+(day===k?' id="diaryTodayVal"':"")+'>'+(v==null?"—":v)+'</span><div class="bar"><i'+(day===k?' id="diaryTodayBar"':"")+' style="height:'+h+'%;'+(v>=7?"background:var(--destructive)":v>=4?"background:var(--warn)":"")+'"></i></div><span>'+new Date(day+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"narrow"})+"</span></div>"}).join("")
  +"</div></div>"
  +'<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Medicação</h2>'
  +'<button class="btn outline sm" data-act="addMed">'+icon("plus",15)+"Adicionar</button></div>"
@@ -1030,7 +1030,9 @@ function renderPosop(){const d=D(),k=todayKey(),care=d.postop.care[k]||{};
   if(CARE.every((_,i)=>dd.postop.care[kk][i]))celebrate("Cuidados do dia completos!","Você fez tudo certinho hoje. A cicatrização agradece.","heart-pulse");
   renderPosop()}));
  [["painRange","pain"],["swRange","swelling"],["blRange","bleeding"]].forEach(([id])=>{
-  const r=$("#"+id);if(r)r.addEventListener("input",()=>{$("#"+id+"Val").textContent=r.value+"/10"})})}
+  const r=$("#"+id);if(r)r.addEventListener("input",()=>{$("#"+id+"Val").textContent=r.value+"/10";
+   const b=$("#saveSymptomsBtn");if(b&&b.dataset.saved){delete b.dataset.saved;
+    b.innerHTML=icon("check",17)+"Registrar como estou"}})})}
 </script>
 <script>
 /* ===== Hábitos ===== */
@@ -3327,7 +3329,14 @@ document.addEventListener("click",async e=>{
   case "saveSymptoms":{const d=D(),k=todayKey();
    d.postop.pain[k]=Number($("#painRange").value);d.postop.swelling[k]=Number($("#swRange").value);
    d.postop.bleeding[k]=Number($("#blRange").value);save();Cloud.react(d.postop.pain[k]>=7?5:0);
-   renderPosop();toast(d.postop.pain[k]>=7?"Dor alta registrada — cuide-se e avise a clínica se persistir.":"Como você está, registrado.","heart-pulse")}break;
+   /* salva no lugar: sem re-render, sem trocar de aba e sem perder a rolagem */
+   const v=d.postop.pain[k],dv=$("#diaryTodayVal"),db=$("#diaryTodayBar"),wn=$("#symptomsWarn");
+   if(dv)dv.textContent=v;
+   if(db){db.style.height=Math.max(8,v*10)+"%";
+    db.style.background=v>=7?"var(--destructive)":v>=4?"var(--warn)":""}
+   if(wn)wn.innerHTML=v>=7?'<div class="row" style="margin-top:12px;color:var(--destructive);font-size:13.5px">'+icon("triangle-alert",17)+"<span>Dor alta registrada. Se persistir ou piorar, avise a clínica.</span></div>":"";
+   el.dataset.saved="1";el.innerHTML=icon("check",17)+"Registrado ✓";
+   toast(v>=7?"Dor alta registrada — cuide-se e avise a clínica se persistir.":"Como você está, registrado.","heart-pulse")}break;
   case "addMed":openModal('<h2 style="padding-right:36px">Adicionar medicação</h2>'
    +'<div class="field"><label>Nome do remédio</label><input id="medName" placeholder="Ex.: Ibuprofeno 600mg"></div>'
    +'<div class="field"><label>Horários</label><input id="medSched" placeholder="Ex.: 08h, 14h e 20h — após comer"></div>'
@@ -3404,9 +3413,11 @@ document.addEventListener("click",async e=>{
 $("#bellBtn").addEventListener("click",()=>{renderAvisos()});
 $("#headAvatar").addEventListener("click",()=>goTab("perfil"));
 /* swipe entre abas + boas-vindas */
-let touchX=null,touchY=null;
-document.addEventListener("touchstart",e=>{touchX=e.touches[0].clientX;touchY=e.touches[0].clientY},{passive:true});
-document.addEventListener("touchend",e=>{if(touchX==null)return;
+let touchX=null,touchY=null,touchNoSwipe=false;
+document.addEventListener("touchstart",e=>{touchX=e.touches[0].clientX;touchY=e.touches[0].clientY;
+ /* arrastar slider/campo não é swipe de aba (ex.: notas 0-10 do Pós-op.) */
+ const t=e.target;touchNoSwipe=!!(t&&t.closest&&t.closest("input,select,textarea,[contenteditable],#cloudFloat,.ccard"))},{passive:true});
+document.addEventListener("touchend",e=>{if(touchX==null||touchNoSwipe){touchX=null;touchNoSwipe=false;return}
  const dx=e.changedTouches[0].clientX-touchX,dy=e.changedTouches[0].clientY-touchY;touchX=null;
  if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.6)return;
  if(sheetOpen||$("#overlay").innerHTML)return;
