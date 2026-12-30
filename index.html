@@ -3878,8 +3878,7 @@ document.addEventListener("drop",e=>{const z=e.target.closest&&e.target.closest(
 
 /* ---------- agendar consulta (fluxo completo local) ---------- */
 let book={clinic:"",pro:"",type:"Avaliação",day:"",time:"",reason:""};
-const REASON_CHIPS=["Dor","Sangramento","Sensibilidade","Quebrou um dente","Revisão/limpeza","Outro"];
-const BOOK_TYPES=["Avaliação","Limpeza e revisão","Retorno","Dor / urgência","Clareamento","Ortodontia"];
+const BOOK_TYPES=["Avaliação","Limpeza e revisão","Retorno","Dor / urgência","Clareamento","Ortodontia","Outros"];
 function bookClinics(){const d=ensure(),out=[];
  (d.clinics||[]).forEach(c=>out.push(c.name));
  if(d.profile.clinic&&out.indexOf(d.profile.clinic)<0)out.push(d.profile.clinic);
@@ -3920,8 +3919,6 @@ function renderAgendar(){const clinics=bookClinics();
  +'<div class="field"><label>Horários livres</label><div class="xChips">'
  +slots.map(s=>'<button class="xChip'+(s.time===book.time?" on":"")+'" data-xact="bookTime" data-t="'+s.time+'" '+(s.free?"":"disabled")+">"+s.time+"</button>").join("")+"</div></div>"
  +'<div class="field"><label for="bkReason">Motivo da consulta</label>'
- +'<div class="xChips" style="margin-bottom:9px">'
- +REASON_CHIPS.map(c=>'<button type="button" class="xChip" data-xact="bookReasonChip" data-t="'+esc(c)+'">'+esc(c)+"</button>").join("")+"</div>"
  +'<textarea id="bkReason" rows="5" maxlength="1000" aria-describedby="bkReasonHint bkReasonCount" '
  +'placeholder="Ex.: dor forte no dente de trás do lado direito há 3 dias, piora com gelado. Já fiz canal nesse dente e tomo remédio para pressão." '
  +'style="min-height:124px;line-height:1.55;white-space:pre-wrap">'+esc(book.reason||"")+"</textarea>"
@@ -4394,12 +4391,6 @@ document.addEventListener("click",e=>{
   case "bookType":book.type=t;renderAgendar();break;
   case "bookDay":book.day=t;book.time="";renderAgendar();break;
   case "bookTime":book.time=t;renderAgendar();break;
-  case "bookReasonChip":{const rs=$("#bkReason");if(rs){let v=rs.value;
-    if(v.trim()&&!/[\s.!?]$/.test(v))v+=". ";
-    else if(v&&!/\s$/.test(v))v+=" ";
-    rs.value=(v+t).slice(0,1000);book.reason=rs.value;
-    const c=$("#bkReasonCount");if(c)c.textContent=book.reason.length+" / 1000";
-    rs.focus()}break}
   case "bookConfirm":confirmBooking();break;
   case "cancelAppt":d.myAppts=d.myAppts.filter(a=>a.id!==t);save();updateWidget();
    toast("Solicitação cancelada.","calendar-days");renderTab("consultas",false);break;
