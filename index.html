@@ -3175,7 +3175,7 @@ function mountCloudFloat(){const existing=$("#cloudFloat");
 const TAB_TIPS={inicio:"Aqui você vê a próxima consulta, sua sequência e o próximo lembrete. Toca no sino para ver os avisos da clínica.",
  posop:"Marque os cuidados do dia e registre dor, inchaço e sangramento. Se a dor ficar alta, avise a clínica.",
  habitos:"Um toque registra escovação, fio e enxaguante. O temporizador escova junto com você por 2 minutos!",
- consultas:"Suas consultas aparecem aqui com preparo, rota e confirmação. Nada de agendar por aqui: a clínica agenda para você.",
+ consultas:"Suas consultas aparecem aqui com preparo, rota e confirmação. Você também pode agendar pelo app, detalhando o motivo, e a clínica confirma.",
  perfil:"Sua carteirinha fica na carteira: tira, arrasta para ver o holograma e toca para virar. Aparência e conta também moram aqui."};
 function cloudPanel(){const old=$("#cloudPanel");if(old){old.remove();return}
  const p=document.createElement("div");p.id="cloudPanel";p.className="cloudPanel";
@@ -3198,7 +3198,7 @@ const GUIDE=[
  {tab:"habitos",sel:".habitBtn",t:"Hábitos",s:"Um toque registra escovação, fio dental e enxaguante. Bater a meta rende XP e confete!"},
  {tab:"habitos",sel:"[data-act=timer]",t:"Bonequinho",s:"O temporizador escova junto com você por 2 minutos, quadrante por quadrante."},
  {tab:"posop",sel:"#main .card",t:"Pós-operatório",s:"Cuidados do dia, medicação e registro de dor, inchaço e sangramento."},
- {tab:"consultas",sel:"#main",t:"Consultas",s:"Quando a clínica agendar, sua consulta aparece aqui com preparo e confirmação."},
+ {tab:"consultas",sel:"#main",t:"Consultas",s:"Agende pelo app detalhando o motivo da consulta e a clínica confirma. Suas consultas aparecem aqui com preparo e confirmação."},
  {tab:"inicio",sel:"#bellBtn",t:"Avisos da clínica",s:"O sino guarda os avisos do doutor. Sem chat: você responde pelos botões."},
  {tab:"perfil",sel:".wallet",t:"Perfil e carteirinha",s:"Sua carteirinha digital mora na carteira. Tira, arrasta para o holograma e toca para virar."}];
 let guideIdx=-1,guideRAF=0;
@@ -3877,7 +3877,8 @@ document.addEventListener("drop",e=>{const z=e.target.closest&&e.target.closest(
   if(f)handleDropFile(z.dataset.xdrop,f)}});
 
 /* ---------- agendar consulta (fluxo completo local) ---------- */
-let book={clinic:"",pro:"",type:"Avaliação",day:"",time:""};
+let book={clinic:"",pro:"",type:"Avaliação",day:"",time:"",reason:""};
+const REASON_CHIPS=["Dor","Sangramento","Sensibilidade","Quebrou um dente","Revisão/limpeza","Outro"];
 const BOOK_TYPES=["Avaliação","Limpeza e revisão","Retorno","Dor / urgência","Clareamento","Ortodontia"];
 function bookClinics(){const d=ensure(),out=[];
  (d.clinics||[]).forEach(c=>out.push(c.name));
@@ -3918,25 +3919,39 @@ function renderAgendar(){const clinics=bookClinics();
    +dt.toLocaleDateString("pt-BR",{weekday:"short"}).replace(".","")+" "+k.slice(8,10)+"/"+k.slice(5,7)+"</button>"}).join("")+"</div></div>"
  +'<div class="field"><label>Horários livres</label><div class="xChips">'
  +slots.map(s=>'<button class="xChip'+(s.time===book.time?" on":"")+'" data-xact="bookTime" data-t="'+s.time+'" '+(s.free?"":"disabled")+">"+s.time+"</button>").join("")+"</div></div>"
+ +'<div class="field"><label for="bkReason">Motivo da consulta</label>'
+ +'<div class="xChips" style="margin-bottom:9px">'
+ +REASON_CHIPS.map(c=>'<button type="button" class="xChip" data-xact="bookReasonChip" data-t="'+esc(c)+'">'+esc(c)+"</button>").join("")+"</div>"
+ +'<textarea id="bkReason" rows="5" maxlength="1000" aria-describedby="bkReasonHint bkReasonCount" '
+ +'placeholder="Ex.: dor forte no dente de trás do lado direito há 3 dias, piora com gelado. Já fiz canal nesse dente e tomo remédio para pressão." '
+ +'style="min-height:124px;line-height:1.55;white-space:pre-wrap">'+esc(book.reason||"")+"</textarea>"
+ +'<p class="hint" id="bkReasonHint">Detalhe para a clínica se preparar: o que você está sentindo, desde quando, onde dói, a intensidade, se já fez algum tratamento e os remédios que toma.</p>'
+ +'<p class="hint" id="bkReasonCount" style="text-align:right">'+(book.reason||"").length+" / 1000</p></div>"
  +'<button class="btn primary lg block" data-xact="bookConfirm" '+(book.time?"":"disabled")+">"
  +icon("calendar-check",17)+(book.time?"Confirmar "+book.day.slice(8,10)+"/"+book.day.slice(5,7)+" às "+book.time:"Escolha um horário")+"</button>"
  +'<p class="mut small" style="text-align:center;margin-top:10px">Horários de exemplo enquanto a agenda real da clínica não está conectada.</p>');
  const cs=$("#bkClinic");if(cs)cs.addEventListener("change",()=>{book.clinic=cs.value;book.pro="";renderAgendar()});
- const ps=$("#bkPro");if(ps)ps.addEventListener("change",()=>{book.pro=ps.value})}
+ const ps=$("#bkPro");if(ps)ps.addEventListener("change",()=>{book.pro=ps.value});
+ const rs=$("#bkReason");if(rs)rs.addEventListener("input",()=>{book.reason=rs.value.slice(0,1000);
+  const c=$("#bkReasonCount");if(c)c.textContent=book.reason.length+" / 1000"})}
 function confirmBooking(){if(!book.time){toast("Escolha um horário.","info");return}
  const d=ensure(),dt=new Date(book.day+"T"+book.time+":00");
- const a={id:uid("consulta"),title:book.type,doctor:book.pro,place:book.clinic,
+ const rs=$("#bkReason");if(rs)book.reason=rs.value;
+ const reason=(book.reason||"").trim().slice(0,1000);
+ const a={id:uid("consulta"),title:book.type,doctor:book.pro,place:book.clinic,reason:reason,
   at:dt.toISOString(),status:"aguardando-clinica",createdAt:new Date().toISOString()};
  d.myAppts.push(a);
  d.myNotices.unshift({id:uid("aviso"),icon:"calendar-check",from:book.clinic,
   title:"Consulta solicitada: "+book.type,
-  body:"Você pediu "+fmtWhen(dt)+" com "+book.pro+". A confirmação final da clínica chega com a conexão ao DNT Gestão.",
+  body:"Você pediu "+fmtWhen(dt)+" com "+book.pro+"."
+   +(reason?" Motivo: "+(reason.length>140?reason.slice(0,140).trimEnd()+"…":reason):"")
+   +" A confirmação final da clínica chega com a conexão ao DNT Gestão.",
   when:"Agora",read:false});
  save();queueOffline("agendamento");
  const how=scheduleApptReminder(a);closeModal();updateWidget();
  toast(how==="native"?"Consulta salva. Te lembro um dia antes, mesmo com o app fechado."
   :"Consulta salva aqui. Te lembro um dia antes.","calendar-check","blue");
- book.time="";selApptId=a.id;goTab("consultas")}
+ book.time="";book.reason="";selApptId=a.id;goTab("consultas")}
 
 /* ---------- linha do tempo do sorriso ---------- */
 function smileLayer(photo,label,cls){if(photo&&photo.dataUrl)
@@ -4033,6 +4048,8 @@ function apptDetailHTML(a){if(!a)return '<div class="card empty"><span class="ic
  +'<div class="mut small">'+esc(fmtWhen(a.date))+" · "+esc(a.doctor||"")+"</div>"
  +'<div class="mut small row" style="gap:5px">'+icon("map-pin",13)+esc(a.place||"")+"</div></div>"
  +statusBadge(a)+"</div>"
+ +(a.reason?'<h3 style="margin-top:14px">Motivo da consulta</h3>'
+   +'<p class="mut" style="margin-top:6px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(a.reason)+"</p>":"")
  +(a.mine?'<p class="mut small" style="margin-top:12px">Solicitada pelo app. A confirmação final da clínica chega com a conexão ao DNT Gestão; o lembrete de um dia antes já está agendado neste aparelho.</p>':"")
  +(a.prep&&a.prep.length?'<h3 style="margin-top:14px">Preparo</h3><ul style="margin:8px 0 0;padding-left:19px;line-height:1.75">'
    +a.prep.map(p=>"<li>"+esc(p)+"</li>").join("")+"</ul>":"")
@@ -4269,6 +4286,8 @@ function injectConsultasMobile(){const main=$("#main");if(!main)return;
    return '<div class="card notice"><div class="row"><span class="iconBox blue">'+icon("calendar-check",20)+'</span>'
    +'<div class="grow"><h3>'+esc(a.title)+'</h3><div class="mut small">'+esc(fmtWhen(dt))+" · "+esc(a.doctor)+"</div>"
    +'<div class="mut small">'+esc(a.place)+'</div></div><span class="badge warn">Aguardando a clínica</span></div>'
+   +(a.reason?'<h3 style="margin-top:12px">Motivo da consulta</h3>'
+     +'<p class="mut" style="margin-top:6px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere">'+esc(a.reason)+"</p>":"")
    +'<button class="btn ghost sm" data-xact="cancelAppt" data-t="'+a.id+'" style="color:var(--destructive);margin-top:8px">Cancelar solicitação</button></div>'}).join("")+"</div>");
  const empty=main.querySelector(".card.empty");
  if(empty&&mine.length)empty.remove()}
@@ -4375,6 +4394,12 @@ document.addEventListener("click",e=>{
   case "bookType":book.type=t;renderAgendar();break;
   case "bookDay":book.day=t;book.time="";renderAgendar();break;
   case "bookTime":book.time=t;renderAgendar();break;
+  case "bookReasonChip":{const rs=$("#bkReason");if(rs){let v=rs.value;
+    if(v.trim()&&!/[\s.!?]$/.test(v))v+=". ";
+    else if(v&&!/\s$/.test(v))v+=" ";
+    rs.value=(v+t).slice(0,1000);book.reason=rs.value;
+    const c=$("#bkReasonCount");if(c)c.textContent=book.reason.length+" / 1000";
+    rs.focus()}break}
   case "bookConfirm":confirmBooking();break;
   case "cancelAppt":d.myAppts=d.myAppts.filter(a=>a.id!==t);save();updateWidget();
    toast("Solicitação cancelada.","calendar-days");renderTab("consultas",false);break;
