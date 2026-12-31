@@ -4783,7 +4783,7 @@ var recog=null, gravador=null, audioAtual=null, pararFala=false, jaCumprimentou=
    transcrição ao vivo e interrupção (barge-in) quando a pessoa fala por cima. */
 var micLigado=false, recogAtivo=false, parandoRecog=false, modoTurno=false;
 var bolhaViva=null, finalPendente="", timerEnvio=null, falhasRecog=0, janelaFalhas=0;
-var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0;
+var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0, guardaAte=0;
 var geracaoFala=0, geracaoEnvio=0, micPreparado=false;
 var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
 function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora)":vozEstado==="navegador"?"Voz: do navegador (reserva)":vozEstado==="preparando-navegador"?"Voz: do navegador (preparando o Kokoro…)":"Preparando a voz Kokoro…"}
@@ -4902,6 +4902,13 @@ function falar(texto,b){
   function fim(){
     if(minhaFala!==geracaoFala)return;
     falando=false;fimFala=Date.now();bolhaFalando=null;
+    /* Guarda pós-fala: o rabo do áudio dela ainda volta pelo microfone
+       por alguns instantes. Nesse tempo nada é aceito como fala da
+       pessoa, e a escuta reinicia do zero para o eco não vazar. */
+    guardaAte=fimFala+800;
+    finalPendente="";mostrarViva("");
+    if(recog&&recogAtivo){try{recog.abort()}catch(e){}recogAtivo=false}
+    setTimeout(function(){if(aberto&&micLigado)iniciarRecog()},850);
     if(b)b.textContent=texto;rolar();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"");
     if(kokoro){vozEstado="kokoro";pintarVoz()}
     if(modoTurno)garantirMic();
@@ -4974,15 +4981,29 @@ function normalizar(t){
    voltando pelo microfone (igual/contida no que ela está falando ou
    acabou de falar, ou com quase todas as palavras iguais). */
 function ehEco(t){
-  if(!falando&&Date.now()-fimFala>2500)return false;
-  var ref=normalizar(textoFaladoAtual),n=normalizar(t);
+  var n=normalizar(t);
   if(!n)return true;
+  if(Date.now()<guardaAte)return true;
+  if(!falando&&Date.now()-fimFala>6000)return false;
+  var ref=normalizar(textoFaladoAtual);
   if(!ref)return false;
   if(ref.indexOf(n)>=0)return true;
-  var palavras=n.split(" "),conjunto={},iguais=0;
-  ref.split(" ").forEach(function(w){conjunto[w]=true});
+  var palavras=n.split(" "),refPalavras=ref.split(" "),conjunto={},iguais=0;
+  refPalavras.forEach(function(w){conjunto[w]=true});
   palavras.forEach(function(w){if(conjunto[w])iguais++});
-  return palavras.length>=3&&iguais/palavras.length>=0.75;
+  /* Trecho curto do final da frase dela (1-2 palavras do rabo): eco. */
+  var rabo={};refPalavras.slice(-10).forEach(function(w){rabo[w]=true});
+  if(palavras.length<=2&&palavras.every(function(w){return rabo[w]}))return true;
+  /* Maioria das palavras já estava no que ela disse: eco, mesmo com
+     palavra trocada/cortada no meio pelo reconhecimento. */
+  if(palavras.length>=3&&iguais/palavras.length>=0.6)return true;
+  /* Palavras na mesma ordem em que ela falou (subsequência): eco. */
+  var pos=0,naOrdem=0;
+  palavras.forEach(function(w){
+    var achou=refPalavras.indexOf(w,pos);
+    if(achou>=0){naOrdem++;pos=achou+1}
+  });
+  return palavras.length>=3&&naOrdem/palavras.length>=0.7;
 }
 function mostrarViva(texto){
   if(!texto){if(bolhaViva){bolhaViva.remove();bolhaViva=null}return}
@@ -4994,7 +5015,7 @@ function agendarEnvio(){
   timerEnvio=setTimeout(function(){
     timerEnvio=null;
     var texto=finalPendente.trim();finalPendente="";
-    if(!texto)return;
+    if(!texto||ehEco(texto)){mostrarViva("");return}
     var b=bolhaViva;bolhaViva=null;
     enviar(texto,b);
     if(!continuo)desligarMic();
@@ -5002,6 +5023,7 @@ function agendarEnvio(){
 }
 function aoOuvirResultado(e){
   falhasRecog=0;
+  if(Date.now()<guardaAte){finalPendente="";mostrarViva("");return}
   var parcial="";
   for(var i=e.resultIndex;i<e.results.length;i++){
     var trecho=e.results[i][0].transcript;
@@ -5023,6 +5045,7 @@ function aoOuvirResultado(e){
 }
 function iniciarRecog(){
   if(!aberto||!micLigado||recogAtivo)return;
+  if(Date.now()<guardaAte){setTimeout(iniciarRecog,guardaAte-Date.now()+50);return}
   if(modoTurno&&falando)return;
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR)return;
