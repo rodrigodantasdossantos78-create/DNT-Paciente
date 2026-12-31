@@ -3184,7 +3184,7 @@ function cloudPanel(){const old=$("#cloudPanel");if(old){old.remove();return}
  const f=$("#cloudFloat");const r=f?f.getBoundingClientRect():{left:innerWidth-320,top:innerHeight-360};
  p.style.left=Math.max(12,Math.min(innerWidth-316,r.left-230))+"px";
  p.style.top=Math.max(12,r.top-238)+"px";
- p.innerHTML='<div class="row" style="gap:10px"><div class="cloudSlot" id="pCloud" style="width:54px;height:54px"></div>'
+ p.innerHTML='<div class="row" style="gap:10px">'
  +'<div class="grow"><strong>Oi! Sou a nuvemzinha</strong><div style="font-size:13px;opacity:.88">Como posso te ajudar?</div></div>'
  +'<button class="btn ghost icon sm" data-act="closeCloudPanel" aria-label="Fechar" style="color:#fff">'+icon("x",17)+"</button></div>"
  +'<div style="display:grid;gap:8px;margin-top:14px">'
@@ -4988,7 +4988,7 @@ function abrir(){
   p.style.left=Math.max(10,Math.min(innerWidth-374,r.left-280))+"px";
   p.style.top=Math.max(10,Math.min(innerHeight-560,r.top-520))+"px";
   p.innerHTML=
-   '<div class="row" style="gap:10px"><div class="cloudSlot" id="pCloud" style="width:54px;height:54px"></div>'
+   '<div class="row" style="gap:10px">'
   +'<div class="grow"><strong>Oi! Sou a nuvemzinha</strong><div style="font-size:13px;opacity:.88">Conversa comigo falando ou escrevendo</div></div>'
   +'<button class="btn ghost icon sm" id="nvFechar" aria-label="Fechar" style="color:#fff">'+icon("x",17)+"</button></div>"
   +'<div class="nvTabs"><button id="nvTabConversa" class="on">Conversa</button><button id="nvTabAjuda">Ajuda</button></div>'
@@ -5009,7 +5009,6 @@ function abrir(){
   +'<button class="btn block" data-act="welcomeAgain">'+icon("rotate-ccw",16)+"Ver as boas-vindas de novo</button>"
   +"</div></div>";
   document.body.appendChild(p);
-  if(typeof Cloud!=="undefined"&&Cloud.place)Cloud.place(el("pCloud"));
   if(typeof Cloud!=="undefined"&&Cloud.react)Cloud.react(17);
   historico.forEach(function(m){bolha(m.role==="user"?"me":"her",m.content)});
   el("nvFechar").onclick=fechar;
@@ -5045,6 +5044,14 @@ function enviarTexto(){
   var t=el("nvTexto"),v=t.value;t.value="";pararTudo();enviar(v);
 }
 /* Tocar na nuvemzinha abre a conversa (o painel antigo virou a aba Ajuda). */
+
+/* Ela nunca some: se o desenho dela sair do botão flutuante (ex.: dica da
+   tela), ele volta sozinho para o cantinho assim que o modal fecha. */
+setInterval(function(){
+  var slot=el("fCloud"),ov=el("overlay");
+  if(slot&&!slot.firstChild&&(!ov||!ov.innerHTML)&&typeof Cloud!=="undefined"&&Cloud.place)
+    Cloud.place(slot);
+},800);
 window.cloudPanel=abrir;
 })();
 </script>
