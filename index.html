@@ -4775,6 +4775,8 @@ else start();
 #cloudPanel.nvChat .nvVozOp input{width:20px;height:20px;accent-color:#3747b2;flex:none}
 #cloudPanel.nvChat .nvVozOp span{flex:1}
 #cloudPanel.nvChat .nvVozOp em{font-style:normal;font-weight:400;font-size:12.5px;opacity:.75;display:block}
+#nvPreparo{position:fixed;left:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:54;background:#3747b2;color:#fff;border:none;border-radius:999px;padding:9px 14px;font:inherit;font-size:12.5px;font-weight:600;box-shadow:0 8px 22px rgba(20,27,77,.35);cursor:pointer;max-width:min(320px,86vw);text-align:left}
+@media(min-width:1024px){#nvPreparo{bottom:24px}}
 </style>
 <script>
 /* Nuvemzinha conversando: cérebro gratuito na Cloudflare (Workers AI),
@@ -4793,14 +4795,25 @@ var bolhaViva=null, finalPendente="", timerEnvio=null, falhasRecog=0, janelaFalh
 var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0, guardaAte=0;
 var geracaoFala=0, geracaoEnvio=0, micPreparado=false;
 var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
-var kokoroProgresso=null, kokoroMotivo="";
+var kokoroProgresso=null, kokoroMotivo="", esperandoVoz=false, preparoAdiado=false;
 /* Vozes para escolher: três brasileiras humanizadas do Kokoro e a voz
    do aparelho (GPS). A escolha fica salva no aparelho. */
 var VOZES_NV=[["pf_dora","Dora (feminina)","humanizada"],["pm_alex","Alex (masculina)","humanizada"],["pm_santa","Santa (masculina)","humanizada"],["gps","Voz do aparelho (GPS)","rápida, robotizada"]];
 var vozEscolhida="pf_dora";
 try{var _v=localStorage.getItem("nvVozEscolhida");if(VOZES_NV.some(function(x){return x[0]===_v}))vozEscolhida=_v}catch(e){}
 function nomeVoz(){var f=VOZES_NV.filter(function(x){return x[0]===vozEscolhida})[0];return f?f[1]:"Dora (feminina)"}
-function pintarVoz(){var v=el("nvVoz");if(!v)return;
+function selinhoPreparo(){
+  var s=el("nvPreparo");
+  if(vozEscolhida==="gps"||kokoro||kokoroFalhou){if(s)s.remove();return}
+  if(!s){s=document.createElement("button");s.id="nvPreparo";s.type="button";
+    s.onclick=function(){preparoAdiado=false;carregarKokoro()};
+    document.body.appendChild(s)}
+  s.textContent=preparoAdiado?"☁️ Baixar a voz da nuvenzinha (uns 92 MB)":
+    "☁️ Preparando a voz da nuvenzinha"+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…");
+}
+function pintarVoz(){selinhoPreparo();
+  if(esperandoVoz)status("Só um instante, estou preparando minha voz"+(kokoroProgresso!=null?" ("+kokoroProgresso+"%)":"")+"…");
+  var v=el("nvVoz");if(!v)return;
   v.textContent=vozEscolhida==="gps"?"Voz: do aparelho (GPS) — escolhida por você"
    :vozEstado==="kokoro"?"Voz: Kokoro ("+vozEscolhida+") — "+nomeVoz()+", humanizada"
    :vozEstado==="navegador"?"Voz: do navegador (reserva"+(kokoroMotivo?": "+kokoroMotivo:"")+")"
@@ -4910,8 +4923,8 @@ function carregarKokoro(){
   if(kokoro)return Promise.resolve(kokoro);
   if(kokoroFalhou)return Promise.resolve(null);
   if(kokoroCarregando)return kokoroCarregando;
-  vozEstado="preparando";pintarVoz();
-  status("Preparando minha voz bonita… na primeira vez demora um pouquinho e fica guardada no aparelho.");
+  vozEstado="preparando";preparoAdiado=false;pintarVoz();
+  if(aberto)status("Preparando minha voz bonita… na primeira vez demora um pouquinho e fica guardada no aparelho.");
   /* CAUSA do "voz de GPS": o kokoro-js só aceita as vozes em inglês no
      generate() — pf_dora nem está na lista dele e ele lançava erro
      ("Voice pf_dora not found") em TODA fala, caindo sempre para a voz
@@ -4935,7 +4948,8 @@ function carregarKokoro(){
     ]).then(function(par){
       var tts=par[0],fon=par[1];fon.setVoice("pt-BR");
       kokoro={tts:tts,fon:fon};kokoroProgresso=null;
-      if(!falando){vozEstado="kokoro";pintarVoz();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"")}
+      vozEstado="kokoro";pintarVoz();
+      if(!falando&&aberto)status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"")
       return kokoro;
     });
   }).catch(function(e){
@@ -5010,24 +5024,18 @@ function falar(texto,b){
   }
   if(kokoro){comKokoro(kokoro);return}
   if(kokoroFalhou){comNavegador();return}
-  /* Kokoro ainda preparando: espera um pouco por ele em vez de falar
-     já com a voz de GPS. Se passar do tempo, fala com a reserva desta
-     vez e ele entra nas próximas. */
-  vozEstado="preparando-navegador";pintarVoz();
-  status("Preparando minha voz bonita"+(kokoroProgresso!=null?" ("+kokoroProgresso+"%)":"")+"…");
-  var esperou=false;
-  var limite=setTimeout(function(){
-    if(esperou)return;esperou=true;
-    if(!pararFala&&minhaFala===geracaoFala)comNavegador();
-  },20000);
+  /* Kokoro ainda preparando: espera ele ficar pronto em vez de falar
+     com a voz de GPS — GPS só se a pessoa escolheu, ou se a preparação
+     falhar de verdade (aí a reserva entra com o motivo no indicador). */
+  vozEstado="preparando";esperandoVoz=true;pintarVoz();
   carregarKokoro().then(function(k){
-    if(esperou)return;esperou=true;clearTimeout(limite);
+    esperandoVoz=false;
     if(pararFala||minhaFala!==geracaoFala){fim();return}
     if(k)comKokoro(k);else comNavegador();
   });
 }
 function pararTudo(){
-  pararFala=true;geracaoFala++;
+  pararFala=true;geracaoFala++;esperandoVoz=false;
   if("speechSynthesis" in window)speechSynthesis.cancel();
   if(audioAtual){try{audioAtual.pause()}catch(e){}}
   if(falando&&bolhaFalando)bolhaFalando.textContent=textoFaladoAtual;
@@ -5321,6 +5329,24 @@ setInterval(function(){
     Cloud.place(slot);
 },800);
 window.cloudPanel=abrir;
+/* Pré-carrega a voz humanizada já ao entrar no aplicativo, em segundo
+   plano, sem precisar abrir o painel — assim ela nunca precisa usar a
+   voz de GPS. As três vozes (Dora/Alex/Santa) usam o mesmo modelo:
+   preparar uma prepara todas, trocar depois não baixa de novo. Depois
+   da primeira vez fica em cache no aparelho. Se a pessoa escolheu a
+   voz do aparelho (GPS), não baixa nada. Em economia de dados ou
+   conexão 2g, adia e mostra o selinho para baixar quando quiser. */
+(function preCarregarVoz(){
+  if(vozEscolhida==="gps")return;
+  var conexao=navigator.connection||{};
+  var lenta=conexao.saveData||/^(slow-)?2g$/.test(conexao.effectiveType||"");
+  function comecar(){
+    if(lenta){preparoAdiado=true;pintarVoz();return}
+    carregarKokoro();
+  }
+  if("requestIdleCallback" in window)requestIdleCallback(comecar,{timeout:4000});
+  else setTimeout(comecar,1500);
+})();
 })();
 </script>
 </body>
