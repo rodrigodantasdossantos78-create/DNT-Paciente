@@ -4786,7 +4786,12 @@ var bolhaViva=null, finalPendente="", timerEnvio=null, falhasRecog=0, janelaFalh
 var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0, guardaAte=0;
 var geracaoFala=0, geracaoEnvio=0, micPreparado=false;
 var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
-function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora)":vozEstado==="navegador"?"Voz: do navegador (reserva)":vozEstado==="preparando-navegador"?"Voz: do navegador (preparando o Kokoro…)":"Preparando a voz Kokoro…"}
+var kokoroProgresso=null, kokoroMotivo="";
+function pintarVoz(){var v=el("nvVoz");if(!v)return;
+  v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora) — humanizada"
+   :vozEstado==="navegador"?"Voz: do navegador (reserva"+(kokoroMotivo?": "+kokoroMotivo:"")+")"
+   :vozEstado==="preparando-navegador"?"Voz: do navegador por enquanto (preparando o Kokoro"+(kokoroProgresso!=null?" "+kokoroProgresso+"%":"…")+")"
+   :"Preparando a voz Kokoro"+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…")}
 
 function el(id){return document.getElementById(id)}
 function status(t){var s=el("nvStatus");if(s)s.textContent=t||""}
@@ -4868,13 +4873,24 @@ function duracaoAudio(blob){
 function vozNavegador(frase){
   return new Promise(function(res){
     if(!("speechSynthesis" in window)){res();return}
-    var u=new SpeechSynthesisUtterance(frase);u.lang="pt-BR";u.rate=1.02;
+    var u=new SpeechSynthesisUtterance(frase);u.lang="pt-BR";u.rate=0.98;u.pitch=1.05;
     var vs=speechSynthesis.getVoices().filter(function(v){return /^pt/i.test(v.lang)});
-    var boa=vs.filter(function(v){return /natural|neural|online/i.test(v.name)})[0]||vs[0];
+    /* Reserva o mais humanizada possível: voz natural/neural primeiro,
+       depois feminina pt-BR conhecida, depois qualquer pt-BR. */
+    var boa=vs.filter(function(v){return /natural|neural|online/i.test(v.name)})[0]
+      ||vs.filter(function(v){return /francisca|maria|luciana|fernanda|camila|vitoria|vitória/i.test(v.name)&&/br/i.test(v.lang)})[0]
+      ||vs.filter(function(v){return /br/i.test(v.lang)})[0]||vs[0];
     if(boa)u.voice=boa;
     u.onend=res;u.onerror=res;
     speechSynthesis.speak(u);
   });
+}
+function motivoKokoro(e){
+  var m=String((e&&e.message)||e||"");
+  if(/memory|allocation|out of bounds/i.test(m))return "sem memória no aparelho";
+  if(/fetch|network|load|404|failed/i.test(m))return "não baixou (internet?)";
+  if(/wasm|webassembly/i.test(m))return "navegador sem WebAssembly";
+  return m.slice(0,60)||"erro desconhecido";
 }
 function carregarKokoro(){
   if(kokoro)return Promise.resolve(kokoro);
@@ -4882,14 +4898,44 @@ function carregarKokoro(){
   if(kokoroCarregando)return kokoroCarregando;
   vozEstado="preparando";pintarVoz();
   status("Preparando minha voz bonita… na primeira vez demora um pouquinho e fica guardada no aparelho.");
-  kokoroCarregando=import("https://esm.sh/kokoro-js").then(function(mod){
-    /* WASM + q8 (~90 MB): é a combinação recomendada do kokoro-js.
-       WebGPU pede os pesos fp32 (~310 MB) e q8+webgpu fazia cair
-       direto para a voz do navegador. */
-    return mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"})
-      .then(function(tts){kokoro={tts:tts,Splitter:mod.TextSplitterStream};if(!falando){vozEstado="kokoro";pintarVoz()}return kokoro});
-  }).catch(function(){kokoroFalhou=true;vozEstado="navegador";pintarVoz();return null});
+  /* CAUSA do "voz de GPS": o kokoro-js só aceita as vozes em inglês no
+     generate() — pf_dora nem está na lista dele e ele lançava erro
+     ("Voice pf_dora not found") em TODA fala, caindo sempre para a voz
+     do navegador. Correção: fonemizar o português com o espeak-ng
+     pt-BR (pacote ephone) e gerar direto pelos fonemas
+     (generate_from_ids), que aceita a pf_dora. */
+  kokoroCarregando=Promise.all([
+    import("https://esm.sh/kokoro-js@1.2.1"),
+    import("https://esm.sh/ephone@1.0.2")
+  ]).then(function(mods){
+    var mod=mods[0],eph=mods[1];
+    return Promise.all([
+      mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{
+        dtype:"q8",device:"wasm",
+        progress_callback:function(p){
+          if(p&&p.status==="progress"&&p.total){
+            kokoroProgresso=Math.min(99,Math.round(100*p.loaded/p.total));pintarVoz();
+          }
+        }}),
+      eph.default(eph.roa)
+    ]).then(function(par){
+      var tts=par[0],fon=par[1];fon.setVoice("pt-BR");
+      kokoro={tts:tts,fon:fon};kokoroProgresso=null;
+      if(!falando){vozEstado="kokoro";pintarVoz();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"")}
+      return kokoro;
+    });
+  }).catch(function(e){
+    kokoroFalhou=true;kokoroCarregando=null;kokoroProgresso=null;
+    kokoroMotivo=motivoKokoro(e);vozEstado="navegador";pintarVoz();
+    return null;
+  });
   return kokoroCarregando;
+}
+/* Gera um pedaço com a pf_dora a partir dos fonemas pt-BR. */
+function gerarKokoro(k,frase){
+  var ipa=k.fon.textToIpa(frase);
+  var ids=k.tts.tokenizer(ipa,{truncation:true}).input_ids;
+  return k.tts.generate_from_ids(ids,{voice:"pf_dora"}).then(function(a){return a.toBlob()});
 }
 /* Fala o texto INTEIRO de uma vez, fala contínua sem fila de frases,
    e a bolha revela as letras com animação fluida acompanhando a fala.
@@ -4919,29 +4965,50 @@ function falar(texto,b){
     Promise.all([vozNavegador(texto),revelar(b,"",texto,seg)]).then(fim);
   }
   if(mudo){revelar(b,"",texto,Math.max(1,texto.length/38)).then(fim);return}
-  if(!kokoro){
-    /* Não segura a conversa esperando o Kokoro preparar (~90 MB na
-       primeira vez): fala já o texto inteiro com a voz do navegador
-       enquanto ele carrega em segundo plano para as próximas respostas. */
-    if(!kokoroFalhou){carregarKokoro();vozEstado="preparando-navegador";pintarVoz()}
-    comNavegador();return;
+  function comKokoro(k){
+    /* Gera em pedaços (frases) mas toca contínuo: o próximo pedaço já
+       vai sendo gerado enquanto o atual toca, sem fala picada. O texto
+       revela acompanhando cada pedaço. */
+    vozEstado="kokoro";pintarVoz();
+    var partes=frasesDe(texto),base="",i=0;
+    var proximo=gerarKokoro(k,partes[0]);
+    function passo(){
+      if(pararFala||minhaFala!==geracaoFala){fim();return}
+      if(i>=partes.length){fim();return}
+      var frase=partes[i],meuBase=base;
+      base+=(base?" ":"")+frase;i++;
+      proximo.then(function(blob){
+        if(pararFala||minhaFala!==geracaoFala){fim();return}
+        if(i<partes.length)proximo=gerarKokoro(k,partes[i]);
+        return duracaoAudio(blob).then(function(d){
+          if(pararFala||minhaFala!==geracaoFala){fim();return}
+          return Promise.all([tocarAudio(blob),
+            revelar(b,meuBase+(meuBase?" ":""),frase,Math.max(.8,d-.15))]);
+        }).then(passo);
+      }).catch(function(e){
+        kokoroFalhou=true;kokoro=null;kokoroCarregando=null;
+        kokoroMotivo=motivoKokoro(e);vozEstado="navegador";pintarVoz();
+        if(!pararFala&&minhaFala===geracaoFala)comNavegador();else fim();
+      });
+    }
+    passo();
   }
-  Promise.resolve(kokoro).then(function(k){
-    if(!k||pararFala){comNavegador();return}
-    /* Gera o áudio da resposta inteira de uma vez e toca contínuo,
-       revelando o texto durante a duração do áudio. */
-    k.tts.generate(texto,{voice:"pf_dora"}).then(function(audio){
-      if(pararFala){fim();return}
-      var blob=audio.toBlob();
-      vozEstado="kokoro";pintarVoz();
-      return duracaoAudio(blob).then(function(d){
-        if(pararFala){fim();return}
-        return Promise.all([tocarAudio(blob),revelar(b,"",texto,Math.max(.8,d-.15))]);
-      }).then(fim);
-    }).catch(function(){
-      kokoroFalhou=true;vozEstado="navegador";pintarVoz();
-      if(!pararFala)comNavegador();else fim();
-    });
+  if(kokoro){comKokoro(kokoro);return}
+  if(kokoroFalhou){comNavegador();return}
+  /* Kokoro ainda preparando: espera um pouco por ele em vez de falar
+     já com a voz de GPS. Se passar do tempo, fala com a reserva desta
+     vez e ele entra nas próximas. */
+  vozEstado="preparando-navegador";pintarVoz();
+  status("Preparando minha voz bonita"+(kokoroProgresso!=null?" ("+kokoroProgresso+"%)":"")+"…");
+  var esperou=false;
+  var limite=setTimeout(function(){
+    if(esperou)return;esperou=true;
+    if(!pararFala&&minhaFala===geracaoFala)comNavegador();
+  },20000);
+  carregarKokoro().then(function(k){
+    if(esperou)return;esperou=true;clearTimeout(limite);
+    if(pararFala||minhaFala!==geracaoFala){fim();return}
+    if(k)comKokoro(k);else comNavegador();
   });
 }
 function pararTudo(){
@@ -5195,6 +5262,7 @@ function abrir(){
     if(SR)ligarMic();else gravarETranscrever();
   };
   pintarVoz();pintarMic();
+  if(kokoroFalhou){kokoroFalhou=false;kokoroMotivo=""}
   carregarKokoro();
   if(continuo)ligarMic();
   if(!jaCumprimentou){
