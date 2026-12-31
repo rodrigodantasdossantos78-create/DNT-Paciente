@@ -4752,6 +4752,7 @@ else start();
 #cloudPanel.nvChat .nvCursor{display:inline-block;width:7px;height:1em;background:#3747b2;vertical-align:-2px;margin-left:2px;animation:nvBlink .8s steps(1) infinite}
 @keyframes nvBlink{50%{opacity:0}}
 #cloudPanel.nvChat .nvStatus{font-size:12.5px;opacity:.9;min-height:17px;margin-top:8px}
+#cloudPanel.nvChat .nvVoz{font-size:11.5px;opacity:.85;margin-top:2px}
 #cloudPanel.nvChat .nvRow{display:flex;gap:7px;margin-top:8px;align-items:center}
 #cloudPanel.nvChat .nvRow input[type=text]{flex:1;min-width:0;border:none;border-radius:999px;padding:11px 14px;font:inherit;font-size:14.5px;color:#1c2450}
 #cloudPanel.nvChat .nvRound{flex:none;width:42px;height:42px;border-radius:50%;border:none;background:#fff;color:#3747b2;font-size:18px;cursor:pointer;display:grid;place-items:center}
@@ -4771,7 +4772,8 @@ else start();
 var ENDPOINT="https://nuvemzinha-dnt.rodrigodantasdossantos78.workers.dev";
 var historico=[], aberto=false, falando=false, ouvindo=false, continuo=true, mudo=false;
 var recog=null, gravador=null, audioAtual=null, pararFala=false, jaCumprimentou=false;
-var kokoro=null, kokoroFalhou=false, kokoroCarregando=null;
+var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
+function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora)":vozEstado==="navegador"?"Voz: do navegador (reserva)":"Preparando a voz Kokoro…"}
 
 function el(id){return document.getElementById(id)}
 function status(t){var s=el("nvStatus");if(s)s.textContent=t||""}
@@ -4787,20 +4789,31 @@ function frasesDe(texto){
   var partes=texto.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g);
   return (partes||[texto]).map(function(s){return s.trim()}).filter(Boolean);
 }
-/* Revela as palavras de uma frase durante `segundos`, com cursorzinho. */
+/* Revela a frase letra a letra, de forma fluida, durante `segundos`:
+   requestAnimationFrame com ritmo contínuo e leve suavização nas pontas,
+   acompanhando a fala sem saltos de palavra. */
 function revelar(b,base,frase,segundos){
   return new Promise(function(res){
-    var palavras=frase.split(/\s+/),i=0;
-    var passo=Math.max(60,(segundos*1000)/Math.max(1,palavras.length));
-    (function tick(){
-      if(pararFala){b.textContent=base+frase;res();return}
-      i++;
+    if(!b){res();return}
+    var total=frase.length,dur=Math.max(250,segundos*1000),inicio=null,mostrado=-1;
+    function desenha(n){
+      if(n===mostrado)return;mostrado=n;
       b.innerHTML="";
-      b.appendChild(document.createTextNode(base+palavras.slice(0,i).join(" ")));
-      if(i<palavras.length){var c=document.createElement("span");c.className="nvCursor";b.appendChild(c)}
+      b.appendChild(document.createTextNode(base+frase.slice(0,n)));
+      if(n<total){var c=document.createElement("span");c.className="nvCursor";b.appendChild(c)}
       rolar();
-      if(i<palavras.length)setTimeout(tick,passo);else res();
-    })();
+    }
+    desenha(0);
+    function tick(agora){
+      if(pararFala){b.textContent=base+frase;res();return}
+      if(inicio===null)inicio=agora;
+      var p=Math.min(1,(agora-inicio)/dur);
+      var suave=p*0.7+(p*p*(3-2*p))*0.3;
+      desenha(Math.min(total,Math.floor(suave*total)));
+      if(p<1)requestAnimationFrame(tick);
+      else{desenha(total);res()}
+    }
+    requestAnimationFrame(tick);
   });
 }
 function tocarAudio(blob){
@@ -4835,12 +4848,15 @@ function carregarKokoro(){
   if(kokoro)return Promise.resolve(kokoro);
   if(kokoroFalhou)return Promise.resolve(null);
   if(kokoroCarregando)return kokoroCarregando;
+  vozEstado="preparando";pintarVoz();
   status("Preparando minha voz bonita… na primeira vez demora um pouquinho e fica guardada no aparelho.");
   kokoroCarregando=import("https://esm.sh/kokoro-js").then(function(mod){
-    var device=("gpu" in navigator)?"webgpu":"wasm";
-    return mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:device})
-      .then(function(tts){kokoro={tts:tts,Splitter:mod.TextSplitterStream};return kokoro});
-  }).catch(function(){kokoroFalhou=true;return null});
+    /* WASM + q8 (~90 MB): é a combinação recomendada do kokoro-js.
+       WebGPU pede os pesos fp32 (~310 MB) e q8+webgpu fazia cair
+       direto para a voz do navegador. */
+    return mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"})
+      .then(function(tts){kokoro={tts:tts,Splitter:mod.TextSplitterStream};vozEstado="kokoro";pintarVoz();return kokoro});
+  }).catch(function(){kokoroFalhou=true;vozEstado="navegador";pintarVoz();return null});
   return kokoroCarregando;
 }
 /* Fala o texto frase a frase, escrevendo junto. Kokoro se der, senão navegador. */
@@ -4849,6 +4865,7 @@ function falar(texto,b){
   var frases=frasesDe(texto),base="";
   function fim(){falando=false;if(b)b.textContent=texto;status("");talvezOuvir()}
   function comNavegador(i){
+    vozEstado="navegador";pintarVoz();
     if(pararFala||i>=frases.length){fim();return}
     var f=frases[i],seg=Math.max(1.1,f.length/14);
     Promise.all([vozNavegador(f),revelar(b,base,f,seg)]).then(function(){
@@ -4869,20 +4886,21 @@ function falar(texto,b){
           for await (var parte of stream){
             if(pararFala)break;
             algum=true;
-            var blob=parte.audio.toBlob();
-            var txt=(parte.text||"").trim();
-            fila=fila.then(function(){return duracaoAudio(blob)}).then(function(d){
-              if(pararFala)return;
-              return Promise.all([tocarAudio(blob),revelar(b,base,txt,Math.max(.7,d-.15))])
-                .then(function(){base+=txt+" "});
-            });
+            vozEstado="kokoro";pintarVoz();
+            (function(blob,txt){
+              fila=fila.then(function(){return duracaoAudio(blob)}).then(function(d){
+                if(pararFala)return;
+                return Promise.all([tocarAudio(blob),revelar(b,base,txt,Math.max(.7,d-.15))])
+                  .then(function(){base+=txt+" "});
+              });
+            })(parte.audio.toBlob(),(parte.text||"").trim());
           }
           await fila;
           if(!algum&&!pararFala){comNavegador(0);return}
           fim();
-        }catch(e){kokoroFalhou=true;if(!pararFala)comNavegador(0);else fim()}
+        }catch(e){kokoroFalhou=true;vozEstado="navegador";pintarVoz();if(!pararFala)comNavegador(0);else fim()}
       })();
-    }catch(e){kokoroFalhou=true;comNavegador(0)}
+    }catch(e){kokoroFalhou=true;vozEstado="navegador";pintarVoz();comNavegador(0)}
   });
 }
 function pararTudo(mostrarTudo){
@@ -4995,6 +5013,7 @@ function abrir(){
   +'<div id="nvAreaConversa">'
   +'<div class="nvMsgs" id="nvMsgs"></div>'
   +'<div class="nvStatus" id="nvStatus"></div>'
+  +'<div class="nvVoz" id="nvVoz"></div>'
   +'<div class="nvRow"><button class="nvRound" id="nvMic" aria-label="Falar com a nuvemzinha">🎙</button>'
   +'<input type="text" id="nvTexto" placeholder="Escreve aqui…" autocomplete="off">'
   +'<button class="nvRound" id="nvEnviar" aria-label="Enviar">➤</button></div>'
@@ -5024,6 +5043,7 @@ function abrir(){
     if(ouvindo&&recog){try{recog.stop()}catch(e){}return}
     pararTudo();ouvir();
   };
+  pintarVoz();
   carregarKokoro();
   if(!jaCumprimentou){
     jaCumprimentou=true;
