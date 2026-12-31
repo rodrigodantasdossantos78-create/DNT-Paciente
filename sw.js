@@ -1,7 +1,7 @@
 /* DNT Paciente — service worker: notificações + offline de verdade.
    App shell em cache (stale-while-revalidate): abre sem internet e
    atualiza em segundo plano quando a rede volta. */
-const CACHE = "dnt-paciente-v2";
+const CACHE = "dnt-paciente-v3";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (e) => {

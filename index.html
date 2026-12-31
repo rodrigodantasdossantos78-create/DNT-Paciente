@@ -4739,5 +4739,314 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 else start();
 })();
 </script>
+<!-- ===== Nuvemzinha conversando (cérebro gratuito na Cloudflare + voz Kokoro no aparelho) ===== -->
+<style>
+#cloudPanel.nvChat{width:min(364px,94vw);max-height:min(640px,86dvh);display:flex;flex-direction:column;padding:14px}
+#cloudPanel.nvChat .nvTabs{display:flex;gap:6px;margin:12px 0 10px}
+#cloudPanel.nvChat .nvTabs button{flex:1;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;border-radius:999px;padding:7px 0;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+#cloudPanel.nvChat .nvTabs button.on{background:#fff;color:#3747b2}
+#cloudPanel.nvChat .nvMsgs{overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px;min-height:150px}
+#cloudPanel.nvChat .nvBubble{max-width:86%;padding:9px 12px;border-radius:16px;font-size:14.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+#cloudPanel.nvChat .nvBubble.nvHer{background:#fff;color:#1c2450;border-bottom-left-radius:5px;align-self:flex-start}
+#cloudPanel.nvChat .nvBubble.nvMe{background:#141b4d;color:#fff;border-bottom-right-radius:5px;align-self:flex-end}
+#cloudPanel.nvChat .nvCursor{display:inline-block;width:7px;height:1em;background:#3747b2;vertical-align:-2px;margin-left:2px;animation:nvBlink .8s steps(1) infinite}
+@keyframes nvBlink{50%{opacity:0}}
+#cloudPanel.nvChat .nvStatus{font-size:12.5px;opacity:.9;min-height:17px;margin-top:8px}
+#cloudPanel.nvChat .nvRow{display:flex;gap:7px;margin-top:8px;align-items:center}
+#cloudPanel.nvChat .nvRow input[type=text]{flex:1;min-width:0;border:none;border-radius:999px;padding:11px 14px;font:inherit;font-size:14.5px;color:#1c2450}
+#cloudPanel.nvChat .nvRound{flex:none;width:42px;height:42px;border-radius:50%;border:none;background:#fff;color:#3747b2;font-size:18px;cursor:pointer;display:grid;place-items:center}
+#cloudPanel.nvChat .nvRound.listening{background:#ffd166;color:#5b4300;animation:nvPulse 1.2s ease-in-out infinite}
+@keyframes nvPulse{50%{transform:scale(1.09)}}
+#cloudPanel.nvChat .nvOpts{display:flex;gap:14px;align-items:center;margin-top:9px;font-size:12.5px}
+#cloudPanel.nvChat .nvOpts label{display:flex;gap:5px;align-items:center;cursor:pointer}
+#cloudPanel.nvChat .nvOpts button{background:transparent;border:none;color:#fff;font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:0}
+</style>
+<script>
+/* Nuvemzinha conversando: cérebro gratuito na Cloudflare (Workers AI),
+   ouvido do navegador (reserva: gravação transcrita pelo Whisper),
+   boca Kokoro pf_dora rodando no próprio aparelho (reserva: voz do navegador).
+   O texto aparece escrevendo, acompanhando a fala. Tudo gratuito. */
+(function(){
+"use strict";
+var ENDPOINT="https://nuvemzinha-dnt.rodrigodantasdossantos78.workers.dev";
+var historico=[], aberto=false, falando=false, ouvindo=false, continuo=true, mudo=false;
+var recog=null, gravador=null, audioAtual=null, pararFala=false, jaCumprimentou=false;
+var kokoro=null, kokoroFalhou=false, kokoroCarregando=null;
+
+function el(id){return document.getElementById(id)}
+function status(t){var s=el("nvStatus");if(s)s.textContent=t||""}
+function msgs(){return el("nvMsgs")}
+function rolar(){var m=msgs();if(m)m.scrollTop=m.scrollHeight}
+function bolha(quem,texto){
+  var b=document.createElement("div");
+  b.className="nvBubble "+(quem==="me"?"nvMe":"nvHer");
+  b.textContent=texto||"";
+  msgs().appendChild(b);rolar();return b;
+}
+function frasesDe(texto){
+  var partes=texto.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g);
+  return (partes||[texto]).map(function(s){return s.trim()}).filter(Boolean);
+}
+/* Revela as palavras de uma frase durante `segundos`, com cursorzinho. */
+function revelar(b,base,frase,segundos){
+  return new Promise(function(res){
+    var palavras=frase.split(/\s+/),i=0;
+    var passo=Math.max(60,(segundos*1000)/Math.max(1,palavras.length));
+    (function tick(){
+      if(pararFala){b.textContent=base+frase;res();return}
+      i++;
+      b.innerHTML="";
+      b.appendChild(document.createTextNode(base+palavras.slice(0,i).join(" ")));
+      if(i<palavras.length){var c=document.createElement("span");c.className="nvCursor";b.appendChild(c)}
+      rolar();
+      if(i<palavras.length)setTimeout(tick,passo);else res();
+    })();
+  });
+}
+function tocarAudio(blob){
+  return new Promise(function(res){
+    var url=URL.createObjectURL(blob);
+    audioAtual=new Audio(url);
+    audioAtual.onended=function(){URL.revokeObjectURL(url);res()};
+    audioAtual.onerror=function(){URL.revokeObjectURL(url);res()};
+    audioAtual.play().catch(function(){res()});
+  });
+}
+function duracaoAudio(blob){
+  return new Promise(function(res){
+    var url=URL.createObjectURL(blob),a=new Audio();
+    a.preload="metadata";a.src=url;
+    a.onloadedmetadata=function(){var d=a.duration;URL.revokeObjectURL(url);res(isFinite(d)&&d>0?d:2)};
+    a.onerror=function(){URL.revokeObjectURL(url);res(2)};
+  });
+}
+function vozNavegador(frase){
+  return new Promise(function(res){
+    if(!("speechSynthesis" in window)){res();return}
+    var u=new SpeechSynthesisUtterance(frase);u.lang="pt-BR";u.rate=1.02;
+    var vs=speechSynthesis.getVoices().filter(function(v){return /^pt/i.test(v.lang)});
+    var boa=vs.filter(function(v){return /natural|neural|online/i.test(v.name)})[0]||vs[0];
+    if(boa)u.voice=boa;
+    u.onend=res;u.onerror=res;
+    speechSynthesis.speak(u);
+  });
+}
+function carregarKokoro(){
+  if(kokoro)return Promise.resolve(kokoro);
+  if(kokoroFalhou)return Promise.resolve(null);
+  if(kokoroCarregando)return kokoroCarregando;
+  status("Preparando minha voz bonita… na primeira vez demora um pouquinho e fica guardada no aparelho.");
+  kokoroCarregando=import("https://esm.sh/kokoro-js").then(function(mod){
+    var device=("gpu" in navigator)?"webgpu":"wasm";
+    return mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:device})
+      .then(function(tts){kokoro={tts:tts,Splitter:mod.TextSplitterStream};return kokoro});
+  }).catch(function(){kokoroFalhou=true;return null});
+  return kokoroCarregando;
+}
+/* Fala o texto frase a frase, escrevendo junto. Kokoro se der, senão navegador. */
+function falar(texto,b){
+  pararFala=false;falando=true;
+  var frases=frasesDe(texto),base="";
+  function fim(){falando=false;if(b)b.textContent=texto;status("");talvezOuvir()}
+  function comNavegador(i){
+    if(pararFala||i>=frases.length){fim();return}
+    var f=frases[i],seg=Math.max(1.1,f.length/14);
+    Promise.all([vozNavegador(f),revelar(b,base,f,seg)]).then(function(){
+      base+=f+" ";comNavegador(i+1);
+    });
+  }
+  if(mudo){revelar(b,"",texto,Math.max(1,texto.length/22)).then(fim);return}
+  carregarKokoro().then(function(k){
+    if(!k||pararFala){comNavegador(0);return}
+    try{
+      var splitter=new k.Splitter();
+      var stream=k.tts.stream(splitter,{voice:"pf_dora"});
+      frases.forEach(function(f){splitter.push(f+" ")});
+      splitter.close();
+      var fila=Promise.resolve(),algum=false;
+      (async function(){
+        try{
+          for await (var parte of stream){
+            if(pararFala)break;
+            algum=true;
+            var blob=parte.audio.toBlob();
+            var txt=(parte.text||"").trim();
+            fila=fila.then(function(){return duracaoAudio(blob)}).then(function(d){
+              if(pararFala)return;
+              return Promise.all([tocarAudio(blob),revelar(b,base,txt,Math.max(.7,d-.15))])
+                .then(function(){base+=txt+" "});
+            });
+          }
+          await fila;
+          if(!algum&&!pararFala){comNavegador(0);return}
+          fim();
+        }catch(e){kokoroFalhou=true;if(!pararFala)comNavegador(0);else fim()}
+      })();
+    }catch(e){kokoroFalhou=true;comNavegador(0)}
+  });
+}
+function pararTudo(mostrarTudo){
+  pararFala=true;
+  if("speechSynthesis" in window)speechSynthesis.cancel();
+  if(audioAtual){try{audioAtual.pause()}catch(e){}}
+  falando=false;
+}
+function enviar(texto){
+  texto=(texto||"").trim();if(!texto)return;
+  bolha("me",texto);
+  historico.push({role:"user",content:texto});
+  status("Pensando…");
+  fetch(ENDPOINT+"/conversar",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({messages:historico.slice(-12)})})
+  .then(function(r){return r.json()})
+  .then(function(j){
+    var resp=(j&&j.reply)||"Não consegui pensar numa resposta agora. Tenta de novo?";
+    historico.push({role:"assistant",content:resp});
+    status("");
+    falar(resp,bolha("her",""));
+  })
+  .catch(function(){
+    status("");
+    var resp="Não foi possível falar com o meu servidor agora. Confere sua internet e tenta de novo, tá?";
+    falar(resp,bolha("her",""));
+  });
+}
+function talvezOuvir(){if(aberto&&continuo&&!falando&&!ouvindo)setTimeout(ouvir,350)}
+function ouvir(){
+  if(!aberto||ouvindo||falando)return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(SR){
+    recog=new SR();recog.lang="pt-BR";recog.interimResults=true;recog.continuous=false;
+    var final="";
+    recog.onresult=function(e){
+      var parcial="";
+      for(var i=e.resultIndex;i<e.results.length;i++){
+        if(e.results[i].isFinal)final+=e.results[i][0].transcript;
+        else parcial+=e.results[i][0].transcript;
+      }
+      status("Ouvindo: "+(final+parcial));
+    };
+    recog.onerror=function(e){
+      ouvindo=false;pintarMic();
+      if(e.error==="not-allowed"||e.error==="service-not-allowed")
+        status("Preciso da permissão do microfone para te ouvir. Você também pode escrever aqui embaixo.");
+      else if(e.error!=="aborted")status("Não consegui te ouvir. Toca no microfone e tenta de novo, ou escreve.");
+    };
+    recog.onend=function(){
+      ouvindo=false;pintarMic();status("");
+      if(final.trim())enviar(final);
+    };
+    try{ouvindo=true;pintarMic();status("Estou ouvindo… pode falar");recog.start()}
+    catch(e){ouvindo=false;pintarMic()}
+  }else{
+    gravarETranscrever();
+  }
+}
+function gravarETranscrever(){
+  if(!navigator.mediaDevices||!window.MediaRecorder){
+    status("Este navegador não deixa eu ouvir. Escreve aqui embaixo que eu respondo falando.");
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    var pedacos=[];gravador=new MediaRecorder(stream);
+    gravador.ondataavailable=function(e){pedacos.push(e.data)};
+    gravador.onstop=function(){
+      stream.getTracks().forEach(function(t){t.stop()});
+      ouvindo=false;pintarMic();status("Entendendo o que você falou…");
+      var blob=new Blob(pedacos,{type:gravador.mimeType||"audio/webm"});
+      var leitor=new FileReader();
+      leitor.onload=function(){
+        var b64=String(leitor.result).split(",")[1];
+        fetch(ENDPOINT+"/ouvir",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({audioBase64:b64})})
+        .then(function(r){return r.json()})
+        .then(function(j){status("");if(j&&j.texto)enviar(j.texto);else status("Não entendi. Tenta de novo ou escreve.")})
+        .catch(function(){status("Não consegui transcrever agora. Escreve aqui embaixo?")});
+      };
+      leitor.readAsDataURL(blob);
+    };
+    ouvindo=true;pintarMic();status("Estou ouvindo… toca no microfone de novo quando terminar");
+    gravador.start();
+    setTimeout(function(){if(gravador&&gravador.state==="recording")gravador.stop()},15000);
+  }).catch(function(){
+    status("Preciso da permissão do microfone para te ouvir. Você também pode escrever aqui embaixo.");
+  });
+}
+function pintarMic(){var m=el("nvMic");if(m)m.classList.toggle("listening",ouvindo)}
+function fechar(){
+  aberto=false;pararTudo();
+  if(recog){try{recog.abort()}catch(e){}}
+  var p=el("cloudPanel");if(p)p.remove();
+}
+function abrir(){
+  var old=el("cloudPanel");
+  if(old){fechar();return}
+  aberto=true;
+  var p=document.createElement("div");
+  p.id="cloudPanel";p.className="cloudPanel nvChat";
+  var f=el("cloudFloat"),r=f?f.getBoundingClientRect():{left:innerWidth-380,top:innerHeight-420};
+  p.style.left=Math.max(10,Math.min(innerWidth-374,r.left-280))+"px";
+  p.style.top=Math.max(10,Math.min(innerHeight-560,r.top-520))+"px";
+  p.innerHTML=
+   '<div class="row" style="gap:10px"><div class="cloudSlot" id="pCloud" style="width:54px;height:54px"></div>'
+  +'<div class="grow"><strong>Oi! Sou a nuvemzinha</strong><div style="font-size:13px;opacity:.88">Conversa comigo falando ou escrevendo</div></div>'
+  +'<button class="btn ghost icon sm" id="nvFechar" aria-label="Fechar" style="color:#fff">'+icon("x",17)+"</button></div>"
+  +'<div class="nvTabs"><button id="nvTabConversa" class="on">Conversa</button><button id="nvTabAjuda">Ajuda</button></div>'
+  +'<div id="nvAreaConversa">'
+  +'<div class="nvMsgs" id="nvMsgs"></div>'
+  +'<div class="nvStatus" id="nvStatus"></div>'
+  +'<div class="nvRow"><button class="nvRound" id="nvMic" aria-label="Falar com a nuvemzinha">🎙</button>'
+  +'<input type="text" id="nvTexto" placeholder="Escreve aqui…" autocomplete="off">'
+  +'<button class="nvRound" id="nvEnviar" aria-label="Enviar">➤</button></div>'
+  +'<div class="nvOpts"><label><input type="checkbox" id="nvContinuo" '+(continuo?"checked":"")+'> Conversa contínua</label>'
+  +'<button id="nvParar">Interromper</button>'
+  +'<button id="nvMudo">'+(mudo?"Ligar voz":"Mudo")+'</button></div>'
+  +"</div>"
+  +'<div id="nvAreaAjuda" style="display:none"><div style="display:grid;gap:8px">'
+  +'<button class="btn block" data-act="guide">'+icon("book-open",16)+"Me ensina a usar</button>"
+  +'<button class="btn block" data-act="cloudTip">'+icon("sparkles",16)+"Dica desta tela</button>"
+  +'<button class="btn block" data-act="area" data-t="minhas-clinicas">'+icon("building-2",16)+"Minhas clínicas</button>"
+  +'<button class="btn block" data-act="welcomeAgain">'+icon("rotate-ccw",16)+"Ver as boas-vindas de novo</button>"
+  +"</div></div>";
+  document.body.appendChild(p);
+  if(typeof Cloud!=="undefined"&&Cloud.place)Cloud.place(el("pCloud"));
+  if(typeof Cloud!=="undefined"&&Cloud.react)Cloud.react(17);
+  historico.forEach(function(m){bolha(m.role==="user"?"me":"her",m.content)});
+  el("nvFechar").onclick=fechar;
+  el("nvTabConversa").onclick=function(){trocarAba(true)};
+  el("nvTabAjuda").onclick=function(){trocarAba(false)};
+  el("nvContinuo").onchange=function(e){continuo=e.target.checked;if(continuo)talvezOuvir()};
+  el("nvParar").onclick=function(){pararTudo();status("");talvezOuvir()};
+  el("nvMudo").onclick=function(){mudo=!mudo;this.textContent=mudo?"Ligar voz":"Mudo";if(mudo)pararTudo()};
+  el("nvEnviar").onclick=enviarTexto;
+  el("nvTexto").addEventListener("keydown",function(e){if(e.key==="Enter")enviarTexto()});
+  el("nvMic").onclick=function(){
+    if(gravador&&gravador.state==="recording"){gravador.stop();return}
+    if(ouvindo&&recog){try{recog.stop()}catch(e){}return}
+    pararTudo();ouvir();
+  };
+  carregarKokoro();
+  if(!jaCumprimentou){
+    jaCumprimentou=true;
+    var oi="Oi! Eu sou a nuvemzinha. Pode falar comigo, estou te ouvindo.";
+    historico.push({role:"assistant",content:oi});
+    falar(oi,bolha("her",""));
+  }else{
+    talvezOuvir();
+  }
+}
+function trocarAba(conversa){
+  el("nvAreaConversa").style.display=conversa?"":"none";
+  el("nvAreaAjuda").style.display=conversa?"none":"";
+  el("nvTabConversa").classList.toggle("on",conversa);
+  el("nvTabAjuda").classList.toggle("on",!conversa);
+}
+function enviarTexto(){
+  var t=el("nvTexto"),v=t.value;t.value="";pararTudo();enviar(v);
+}
+/* Tocar na nuvemzinha abre a conversa (o painel antigo virou a aba Ajuda). */
+window.cloudPanel=abrir;
+})();
+</script>
 </body>
 </html>
