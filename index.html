@@ -4773,7 +4773,7 @@ var ENDPOINT="https://nuvemzinha-dnt.rodrigodantasdossantos78.workers.dev";
 var historico=[], aberto=false, falando=false, ouvindo=false, continuo=true, mudo=false;
 var recog=null, gravador=null, audioAtual=null, pararFala=false, jaCumprimentou=false;
 var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
-function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora)":vozEstado==="navegador"?"Voz: do navegador (reserva)":"Preparando a voz Kokoro…"}
+function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora)":vozEstado==="navegador"?"Voz: do navegador (reserva)":vozEstado==="preparando-navegador"?"Voz: do navegador (preparando o Kokoro…)":"Preparando a voz Kokoro…"}
 
 function el(id){return document.getElementById(id)}
 function status(t){var s=el("nvStatus");if(s)s.textContent=t||""}
@@ -4787,7 +4787,18 @@ function bolha(quem,texto){
 }
 function frasesDe(texto){
   var partes=texto.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g);
-  return (partes||[texto]).map(function(s){return s.trim()}).filter(Boolean);
+  var frases=(partes||[texto]).map(function(s){return s.trim()}).filter(Boolean);
+  /* frase muito longa quebra na vírgula: a primeira parte já sai falando */
+  var saida=[];
+  frases.forEach(function(f){
+    while(f.length>95){
+      var corte=f.lastIndexOf(",",95);
+      if(corte<35)break;
+      saida.push(f.slice(0,corte+1).trim());f=f.slice(corte+1).trim();
+    }
+    if(f)saida.push(f);
+  });
+  return saida;
 }
 /* Revela a frase letra a letra, de forma fluida, durante `segundos`:
    requestAnimationFrame com ritmo contínuo e leve suavização nas pontas,
@@ -4795,7 +4806,7 @@ function frasesDe(texto){
 function revelar(b,base,frase,segundos){
   return new Promise(function(res){
     if(!b){res();return}
-    var total=frase.length,dur=Math.max(250,segundos*1000),inicio=null,mostrado=-1;
+    var total=frase.length,dur=Math.max(280,Math.min(segundos*1000,total*26)),inicio=null,mostrado=-1;
     function desenha(n){
       if(n===mostrado)return;mostrado=n;
       b.innerHTML="";
@@ -4855,7 +4866,7 @@ function carregarKokoro(){
        WebGPU pede os pesos fp32 (~310 MB) e q8+webgpu fazia cair
        direto para a voz do navegador. */
     return mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"})
-      .then(function(tts){kokoro={tts:tts,Splitter:mod.TextSplitterStream};vozEstado="kokoro";pintarVoz();return kokoro});
+      .then(function(tts){kokoro={tts:tts,Splitter:mod.TextSplitterStream};if(!falando){vozEstado="kokoro";pintarVoz()}return kokoro});
   }).catch(function(){kokoroFalhou=true;vozEstado="navegador";pintarVoz();return null});
   return kokoroCarregando;
 }
@@ -4863,17 +4874,24 @@ function carregarKokoro(){
 function falar(texto,b){
   pararFala=false;falando=true;
   var frases=frasesDe(texto),base="";
-  function fim(){falando=false;if(b)b.textContent=texto;status("");talvezOuvir()}
+  function fim(){falando=false;if(b)b.textContent=texto;status("");if(kokoro){vozEstado="kokoro";pintarVoz()}talvezOuvir()}
   function comNavegador(i){
-    vozEstado="navegador";pintarVoz();
+    if(vozEstado!=="preparando-navegador"){vozEstado="navegador";pintarVoz()}
     if(pararFala||i>=frases.length){fim();return}
-    var f=frases[i],seg=Math.max(1.1,f.length/14);
+    var f=frases[i],seg=Math.max(.8,f.length/16);
     Promise.all([vozNavegador(f),revelar(b,base,f,seg)]).then(function(){
       base+=f+" ";comNavegador(i+1);
     });
   }
-  if(mudo){revelar(b,"",texto,Math.max(1,texto.length/22)).then(fim);return}
-  carregarKokoro().then(function(k){
+  if(mudo){revelar(b,"",texto,Math.max(1,texto.length/38)).then(fim);return}
+  if(!kokoro){
+    /* Não segura a conversa esperando o Kokoro preparar (~90 MB na
+       primeira vez): fala já com a voz do navegador, frase a frase,
+       enquanto ele carrega em segundo plano para as próximas respostas. */
+    if(!kokoroFalhou){carregarKokoro();vozEstado="preparando-navegador";pintarVoz()}
+    comNavegador(0);return;
+  }
+  Promise.resolve(kokoro).then(function(k){
     if(!k||pararFala){comNavegador(0);return}
     try{
       var splitter=new k.Splitter();
