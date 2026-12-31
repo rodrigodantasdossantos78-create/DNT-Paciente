@@ -4745,7 +4745,12 @@ else start();
 #cloudPanel.nvChat .nvTabs{display:flex;gap:6px;margin:12px 0 10px}
 #cloudPanel.nvChat .nvTabs button{flex:1;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;border-radius:999px;padding:7px 0;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 #cloudPanel.nvChat .nvTabs button.on{background:#fff;color:#3747b2}
-#cloudPanel.nvChat .nvMsgs{overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px;min-height:150px}
+#cloudPanel.nvChat #nvAreaConversa{display:flex;flex-direction:column;flex:1;min-height:0}
+#cloudPanel.nvChat #nvAreaAjuda{overflow-y:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.55) transparent}
+#cloudPanel.nvChat .nvMsgs{overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px 6px 2px 2px;min-height:150px;flex:1;max-height:min(46dvh,420px);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.55) transparent;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#cloudPanel.nvChat .nvMsgs::-webkit-scrollbar,#cloudPanel.nvChat #nvAreaAjuda::-webkit-scrollbar{width:8px}
+#cloudPanel.nvChat .nvMsgs::-webkit-scrollbar-thumb,#cloudPanel.nvChat #nvAreaAjuda::-webkit-scrollbar-thumb{background:rgba(255,255,255,.55);border-radius:99px}
+#cloudPanel.nvChat .nvMsgs::-webkit-scrollbar-track,#cloudPanel.nvChat #nvAreaAjuda::-webkit-scrollbar-track{background:transparent}
 #cloudPanel.nvChat .nvBubble{max-width:86%;padding:9px 12px;border-radius:16px;font-size:14.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
 #cloudPanel.nvChat .nvBubble.nvHer{background:#fff;color:#1c2450;border-bottom-left-radius:5px;align-self:flex-start}
 #cloudPanel.nvChat .nvBubble.nvMe{background:#141b4d;color:#fff;border-bottom-right-radius:5px;align-self:flex-end}
@@ -4806,7 +4811,7 @@ function frasesDe(texto){
 function revelar(b,base,frase,segundos){
   return new Promise(function(res){
     if(!b){res();return}
-    var total=frase.length,dur=Math.max(280,Math.min(segundos*1000,total*26)),inicio=null,mostrado=-1;
+    var total=frase.length,dur=Math.max(280,Math.min(segundos*1000,total*95)),inicio=null,mostrado=-1;
     function desenha(n){
       if(n===mostrado)return;mostrado=n;
       b.innerHTML="";
@@ -4870,55 +4875,42 @@ function carregarKokoro(){
   }).catch(function(){kokoroFalhou=true;vozEstado="navegador";pintarVoz();return null});
   return kokoroCarregando;
 }
-/* Fala o texto frase a frase, escrevendo junto. Kokoro se der, senão navegador. */
+/* Fala o texto INTEIRO de uma vez, fala contínua sem fila de frases,
+   e a bolha revela as letras com animação fluida acompanhando a fala.
+   Kokoro se der, senão navegador. */
 function falar(texto,b){
   pararFala=false;falando=true;
-  var frases=frasesDe(texto),base="";
-  function fim(){falando=false;if(b)b.textContent=texto;status("");if(kokoro){vozEstado="kokoro";pintarVoz()}talvezOuvir()}
-  function comNavegador(i){
+  var seg=Math.max(1.2,texto.length/15.5);
+  function fim(){falando=false;if(b)b.textContent=texto;rolar();status("");if(kokoro){vozEstado="kokoro";pintarVoz()}talvezOuvir()}
+  function comNavegador(){
     if(vozEstado!=="preparando-navegador"){vozEstado="navegador";pintarVoz()}
-    if(pararFala||i>=frases.length){fim();return}
-    var f=frases[i],seg=Math.max(.8,f.length/16);
-    Promise.all([vozNavegador(f),revelar(b,base,f,seg)]).then(function(){
-      base+=f+" ";comNavegador(i+1);
-    });
+    if(pararFala){fim();return}
+    Promise.all([vozNavegador(texto),revelar(b,"",texto,seg)]).then(fim);
   }
   if(mudo){revelar(b,"",texto,Math.max(1,texto.length/38)).then(fim);return}
   if(!kokoro){
     /* Não segura a conversa esperando o Kokoro preparar (~90 MB na
-       primeira vez): fala já com a voz do navegador, frase a frase,
+       primeira vez): fala já o texto inteiro com a voz do navegador
        enquanto ele carrega em segundo plano para as próximas respostas. */
     if(!kokoroFalhou){carregarKokoro();vozEstado="preparando-navegador";pintarVoz()}
-    comNavegador(0);return;
+    comNavegador();return;
   }
   Promise.resolve(kokoro).then(function(k){
-    if(!k||pararFala){comNavegador(0);return}
-    try{
-      var splitter=new k.Splitter();
-      var stream=k.tts.stream(splitter,{voice:"pf_dora"});
-      frases.forEach(function(f){splitter.push(f+" ")});
-      splitter.close();
-      var fila=Promise.resolve(),algum=false;
-      (async function(){
-        try{
-          for await (var parte of stream){
-            if(pararFala)break;
-            algum=true;
-            vozEstado="kokoro";pintarVoz();
-            (function(blob,txt){
-              fila=fila.then(function(){return duracaoAudio(blob)}).then(function(d){
-                if(pararFala)return;
-                return Promise.all([tocarAudio(blob),revelar(b,base,txt,Math.max(.7,d-.15))])
-                  .then(function(){base+=txt+" "});
-              });
-            })(parte.audio.toBlob(),(parte.text||"").trim());
-          }
-          await fila;
-          if(!algum&&!pararFala){comNavegador(0);return}
-          fim();
-        }catch(e){kokoroFalhou=true;vozEstado="navegador";pintarVoz();if(!pararFala)comNavegador(0);else fim()}
-      })();
-    }catch(e){kokoroFalhou=true;vozEstado="navegador";pintarVoz();comNavegador(0)}
+    if(!k||pararFala){comNavegador();return}
+    /* Gera o áudio da resposta inteira de uma vez e toca contínuo,
+       revelando o texto durante a duração do áudio. */
+    k.tts.generate(texto,{voice:"pf_dora"}).then(function(audio){
+      if(pararFala){fim();return}
+      var blob=audio.toBlob();
+      vozEstado="kokoro";pintarVoz();
+      return duracaoAudio(blob).then(function(d){
+        if(pararFala){fim();return}
+        return Promise.all([tocarAudio(blob),revelar(b,"",texto,Math.max(.8,d-.15))]);
+      }).then(fim);
+    }).catch(function(){
+      kokoroFalhou=true;vozEstado="navegador";pintarVoz();
+      if(!pararFala)comNavegador();else fim();
+    });
   });
 }
 function pararTudo(mostrarTudo){
@@ -5073,7 +5065,7 @@ function abrir(){
   }
 }
 function trocarAba(conversa){
-  el("nvAreaConversa").style.display=conversa?"":"none";
+  el("nvAreaConversa").style.display=conversa?"flex":"none";if(conversa)rolar();
   el("nvAreaAjuda").style.display=conversa?"none":"";
   el("nvTabConversa").classList.toggle("on",conversa);
   el("nvTabAjuda").classList.toggle("on",!conversa);
