@@ -4783,12 +4783,19 @@ function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="k
 function el(id){return document.getElementById(id)}
 function status(t){var s=el("nvStatus");if(s)s.textContent=t||""}
 function msgs(){return el("nvMsgs")}
-function rolar(){var m=msgs();if(m)m.scrollTop=m.scrollHeight}
+/* Rolagem automática só acompanha se a pessoa já estiver perto do fim.
+   Se ela rolar para cima durante a animação de escrevendo, a conversa
+   para de puxar para baixo até ela voltar para perto do fim (ou enviar
+   uma mensagem nova, aí desce). */
+var acompanharScroll=true;
+function pertoDoFim(m){return m.scrollHeight-m.scrollTop-m.clientHeight<90}
+function rolar(forcar){var m=msgs();if(!m)return;if(forcar||acompanharScroll){m.scrollTop=m.scrollHeight;acompanharScroll=true}}
+function vigiarScroll(){var m=msgs();if(!m||m._nvVigiado)return;m._nvVigiado=true;m.addEventListener("scroll",function(){acompanharScroll=pertoDoFim(m)},{passive:true})}
 function bolha(quem,texto){
   var b=document.createElement("div");
   b.className="nvBubble "+(quem==="me"?"nvMe":"nvHer");
   b.textContent=texto||"";
-  msgs().appendChild(b);rolar();return b;
+  msgs().appendChild(b);rolar(quem==="me");return b;
 }
 function frasesDe(texto){
   var partes=texto.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g);
@@ -5039,7 +5046,8 @@ function abrir(){
   +"</div></div>";
   document.body.appendChild(p);
   if(typeof Cloud!=="undefined"&&Cloud.react)Cloud.react(17);
-  historico.forEach(function(m){bolha(m.role==="user"?"me":"her",m.content)});
+  vigiarScroll();acompanharScroll=true;
+  historico.forEach(function(m){bolha(m.role==="user"?"me":"her",m.content)});rolar(true);
   el("nvFechar").onclick=fechar;
   el("nvTabConversa").onclick=function(){trocarAba(true)};
   el("nvTabAjuda").onclick=function(){trocarAba(false)};
