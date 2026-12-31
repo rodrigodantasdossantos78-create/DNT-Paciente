@@ -4959,11 +4959,36 @@ function carregarKokoro(){
   });
   return kokoroCarregando;
 }
-/* Gera um pedaço com a voz Kokoro escolhida, a partir dos fonemas pt-BR. */
+/* Prepara o texto para a voz: tira símbolos que o fonemizador lê de
+   forma estranha e garante pontuação final para a entonação fechar
+   natural, como nas amostras geradas fora do aplicativo. */
+function prepararTextoFala(texto){
+  var t=String(texto||"").replace(/[*_#`>]/g,"").replace(/\s+/g," ").trim();
+  t=t.replace(/\.{3,}/g,"…").replace(/\s+([,.!?…;:])/g,"$1");
+  if(t&&!/[.!?…]$/.test(t))t+=".";
+  return t;
+}
+/* Gera um pedaço com a voz Kokoro escolhida, a partir dos fonemas pt-BR.
+   Velocidade um tiquinho abaixo de 1: soa menos apressado/robótico. */
 function gerarKokoro(k,frase){
-  var ipa=k.fon.textToIpa(frase);
+  var ipa=k.fon.textToIpa(prepararTextoFala(frase));
   var ids=k.tts.tokenizer(ipa,{truncation:true}).input_ids;
-  return k.tts.generate_from_ids(ids,{voice:vozEscolhida}).then(function(a){return a.toBlob()});
+  return k.tts.generate_from_ids(ids,{voice:vozEscolhida,speed:0.96}).then(function(a){return a.toBlob()});
+}
+/* Agrupa as frases em pedaços GRANDES: a resposta típica (até umas
+   340 letras) é gerada de uma vez só, com a prosódia inteira — igual
+   às amostras. Gerar frase a frase reiniciava a entonação a cada
+   pedaço e, no celular, a geração do próximo pedaço atrasava e
+   abria pausas: era isso que soava robotizado/picado. Só texto bem
+   longo quebra, e em pedaços grandes. */
+function pedacosDeFala(texto){
+  var frases=frasesDe(texto),pedacos=[],atual="";
+  frases.forEach(function(f){
+    if(atual&&(atual.length+1+f.length)>340){pedacos.push(atual);atual=f}
+    else atual=atual?atual+" "+f:f;
+  });
+  if(atual)pedacos.push(atual);
+  return pedacos.length?pedacos:[texto];
 }
 /* Fala o texto INTEIRO de uma vez, fala contínua sem fila de frases,
    e a bolha revela as letras com animação fluida acompanhando a fala.
@@ -4995,11 +5020,13 @@ function falar(texto,b){
   if(mudo){revelar(b,"",texto,Math.max(1,texto.length/38)).then(fim);return}
   if(vozEscolhida==="gps"){vozEstado="gps";pintarVoz();Promise.all([vozNavegador(texto),revelar(b,"",texto,seg)]).then(fim);return}
   function comKokoro(k){
-    /* Gera em pedaços (frases) mas toca contínuo: o próximo pedaço já
-       vai sendo gerado enquanto o atual toca, sem fala picada. O texto
-       revela acompanhando cada pedaço. */
+    /* Gera a resposta inteira de uma vez (prosódia contínua, como nas
+       amostras); só texto bem longo vai em pedaços grandes, com o
+       próximo gerando enquanto o atual toca. O texto revela
+       acompanhando cada pedaço. */
     vozEstado="kokoro";pintarVoz();
-    var partes=frasesDe(texto),base="",i=0;
+    if(texto.length>340)status("Preparando minha voz…");
+    var partes=pedacosDeFala(texto),base="",i=0;
     var proximo=gerarKokoro(k,partes[0]);
     function passo(){
       if(pararFala||minhaFala!==geracaoFala){fim();return}
