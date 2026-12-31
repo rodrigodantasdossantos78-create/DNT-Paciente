@@ -4768,6 +4768,13 @@ else start();
 #cloudPanel.nvChat .nvOpts{display:flex;gap:14px;align-items:center;margin-top:9px;font-size:12.5px}
 #cloudPanel.nvChat .nvOpts label{display:flex;gap:5px;align-items:center;cursor:pointer}
 #cloudPanel.nvChat .nvOpts button{background:transparent;border:none;color:#fff;font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:0}
+#cloudPanel.nvChat .nvVozSel{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:16px;padding:12px;display:grid;gap:8px}
+#cloudPanel.nvChat .nvVozSel strong{font-size:14px}
+#cloudPanel.nvChat .nvVozSel small{opacity:.88;font-size:12.5px;line-height:1.4}
+#cloudPanel.nvChat .nvVozOp{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.92);color:#1c2450;border-radius:12px;padding:12px 14px;cursor:pointer;font-size:14.5px;font-weight:600;min-height:48px}
+#cloudPanel.nvChat .nvVozOp input{width:20px;height:20px;accent-color:#3747b2;flex:none}
+#cloudPanel.nvChat .nvVozOp span{flex:1}
+#cloudPanel.nvChat .nvVozOp em{font-style:normal;font-weight:400;font-size:12.5px;opacity:.75;display:block}
 </style>
 <script>
 /* Nuvemzinha conversando: cérebro gratuito na Cloudflare (Workers AI),
@@ -4787,11 +4794,18 @@ var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0, guardaAte=0
 var geracaoFala=0, geracaoEnvio=0, micPreparado=false;
 var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
 var kokoroProgresso=null, kokoroMotivo="";
+/* Vozes para escolher: três brasileiras humanizadas do Kokoro e a voz
+   do aparelho (GPS). A escolha fica salva no aparelho. */
+var VOZES_NV=[["pf_dora","Dora (feminina)","humanizada"],["pm_alex","Alex (masculina)","humanizada"],["pm_santa","Santa (masculina)","humanizada"],["gps","Voz do aparelho (GPS)","rápida, robotizada"]];
+var vozEscolhida="pf_dora";
+try{var _v=localStorage.getItem("nvVozEscolhida");if(VOZES_NV.some(function(x){return x[0]===_v}))vozEscolhida=_v}catch(e){}
+function nomeVoz(){var f=VOZES_NV.filter(function(x){return x[0]===vozEscolhida})[0];return f?f[1]:"Dora (feminina)"}
 function pintarVoz(){var v=el("nvVoz");if(!v)return;
-  v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora) — humanizada"
+  v.textContent=vozEscolhida==="gps"?"Voz: do aparelho (GPS) — escolhida por você"
+   :vozEstado==="kokoro"?"Voz: Kokoro ("+vozEscolhida+") — "+nomeVoz()+", humanizada"
    :vozEstado==="navegador"?"Voz: do navegador (reserva"+(kokoroMotivo?": "+kokoroMotivo:"")+")"
-   :vozEstado==="preparando-navegador"?"Voz: do navegador por enquanto (preparando o Kokoro"+(kokoroProgresso!=null?" "+kokoroProgresso+"%":"…")+")"
-   :"Preparando a voz Kokoro"+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…")}
+   :vozEstado==="preparando-navegador"?"Voz: do navegador por enquanto (preparando a voz "+nomeVoz()+(kokoroProgresso!=null?" "+kokoroProgresso+"%":"…")+")"
+   :"Preparando a voz "+nomeVoz()+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…")}
 
 function el(id){return document.getElementById(id)}
 function status(t){var s=el("nvStatus");if(s)s.textContent=t||""}
@@ -4931,11 +4945,11 @@ function carregarKokoro(){
   });
   return kokoroCarregando;
 }
-/* Gera um pedaço com a pf_dora a partir dos fonemas pt-BR. */
+/* Gera um pedaço com a voz Kokoro escolhida, a partir dos fonemas pt-BR. */
 function gerarKokoro(k,frase){
   var ipa=k.fon.textToIpa(frase);
   var ids=k.tts.tokenizer(ipa,{truncation:true}).input_ids;
-  return k.tts.generate_from_ids(ids,{voice:"pf_dora"}).then(function(a){return a.toBlob()});
+  return k.tts.generate_from_ids(ids,{voice:vozEscolhida}).then(function(a){return a.toBlob()});
 }
 /* Fala o texto INTEIRO de uma vez, fala contínua sem fila de frases,
    e a bolha revela as letras com animação fluida acompanhando a fala.
@@ -4956,7 +4970,7 @@ function falar(texto,b){
     if(recog&&recogAtivo){try{recog.abort()}catch(e){}recogAtivo=false}
     setTimeout(function(){if(aberto&&micLigado)iniciarRecog()},850);
     if(b)b.textContent=texto;rolar();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"");
-    if(kokoro){vozEstado="kokoro";pintarVoz()}
+    if(kokoro&&vozEscolhida!=="gps"){vozEstado="kokoro";pintarVoz()}
     if(modoTurno)garantirMic();
   }
   function comNavegador(){
@@ -4965,6 +4979,7 @@ function falar(texto,b){
     Promise.all([vozNavegador(texto),revelar(b,"",texto,seg)]).then(fim);
   }
   if(mudo){revelar(b,"",texto,Math.max(1,texto.length/38)).then(fim);return}
+  if(vozEscolhida==="gps"){vozEstado="gps";pintarVoz();Promise.all([vozNavegador(texto),revelar(b,"",texto,seg)]).then(fim);return}
   function comKokoro(k){
     /* Gera em pedaços (frases) mas toca contínuo: o próximo pedaço já
        vai sendo gerado enquanto o atual toca, sem fala picada. O texto
@@ -5238,6 +5253,9 @@ function abrir(){
   +'<button id="nvMudo">'+(mudo?"Ligar voz":"Mudo")+'</button></div>'
   +"</div>"
   +'<div id="nvAreaAjuda" style="display:none"><div style="display:grid;gap:8px">'
+  +'<div class="nvVozSel"><strong>Voz da nuvenzinha</strong><small>Escolhe a voz dela. Ao trocar, ela fala uma frase de amostra na voz nova e a escolha fica salva neste aparelho.</small>'
+  +VOZES_NV.map(function(v){return '<label class="nvVozOp"><input type="radio" name="nvVozOpcao" value="'+v[0]+'"'+(vozEscolhida===v[0]?" checked":"")+'><span>'+v[1]+'<em>'+v[2]+"</em></span></label>"}).join("")
+  +"</div>"
   +'<button class="btn block" data-act="guide">'+icon("book-open",16)+"Me ensina a usar</button>"
   +'<button class="btn block" data-act="cloudTip">'+icon("sparkles",16)+"Dica desta tela</button>"
   +'<button class="btn block" data-act="area" data-t="minhas-clinicas">'+icon("building-2",16)+"Minhas clínicas</button>"
@@ -5262,8 +5280,20 @@ function abrir(){
     if(SR)ligarMic();else gravarETranscrever();
   };
   pintarVoz();pintarMic();
+  document.querySelectorAll('input[name="nvVozOpcao"]').forEach(function(r){
+    r.onchange=function(){
+      if(!r.checked)return;
+      vozEscolhida=r.value;
+      try{localStorage.setItem("nvVozEscolhida",vozEscolhida)}catch(e){}
+      mudo=false;var bm=el("nvMudo");if(bm)bm.textContent="Mudo";
+      if(vozEscolhida!=="gps"&&kokoroFalhou){kokoroFalhou=false;kokoroMotivo=""}
+      pintarVoz();trocarAba(true);pararTudo();
+      var amostra="Oi! Agora eu falo assim. Gostou?";
+      falar(amostra,bolha("her",""));
+    };
+  });
   if(kokoroFalhou){kokoroFalhou=false;kokoroMotivo=""}
-  carregarKokoro();
+  if(vozEscolhida!=="gps")carregarKokoro();
   if(continuo)ligarMic();
   if(!jaCumprimentou){
     jaCumprimentou=true;
