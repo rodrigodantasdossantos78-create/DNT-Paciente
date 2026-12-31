@@ -4761,6 +4761,8 @@ else start();
 #cloudPanel.nvChat .nvRow{display:flex;gap:7px;margin-top:8px;align-items:center}
 #cloudPanel.nvChat .nvRow input[type=text]{flex:1;min-width:0;border:none;border-radius:999px;padding:11px 14px;font:inherit;font-size:14.5px;color:#1c2450}
 #cloudPanel.nvChat .nvRound{flex:none;width:42px;height:42px;border-radius:50%;border:none;background:#fff;color:#3747b2;font-size:18px;cursor:pointer;display:grid;place-items:center}
+#cloudPanel.nvChat .nvBubble.nvViva{opacity:.78}
+#cloudPanel.nvChat .nvRound.off{opacity:.5;filter:grayscale(1)}
 #cloudPanel.nvChat .nvRound.listening{background:#ffd166;color:#5b4300;animation:nvPulse 1.2s ease-in-out infinite}
 @keyframes nvPulse{50%{transform:scale(1.09)}}
 #cloudPanel.nvChat .nvOpts{display:flex;gap:14px;align-items:center;margin-top:9px;font-size:12.5px}
@@ -4775,8 +4777,14 @@ else start();
 (function(){
 "use strict";
 var ENDPOINT="https://nuvemzinha-dnt.rodrigodantasdossantos78.workers.dev";
-var historico=[], aberto=false, falando=false, ouvindo=false, continuo=true, mudo=false;
+var historico=[], aberto=false, falando=false, continuo=true, mudo=false;
 var recog=null, gravador=null, audioAtual=null, pararFala=false, jaCumprimentou=false;
+/* Conversa estilo ligação: microfone sempre ligado com o painel aberto,
+   transcrição ao vivo e interrupção (barge-in) quando a pessoa fala por cima. */
+var micLigado=false, recogAtivo=false, parandoRecog=false, modoTurno=false;
+var bolhaViva=null, finalPendente="", timerEnvio=null, falhasRecog=0, janelaFalhas=0;
+var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0;
+var geracaoFala=0, geracaoEnvio=0, micPreparado=false;
 var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
 function pintarVoz(){var v=el("nvVoz");if(!v)return;v.textContent=vozEstado==="kokoro"?"Voz: Kokoro (pf_dora)":vozEstado==="navegador"?"Voz: do navegador (reserva)":vozEstado==="preparando-navegador"?"Voz: do navegador (preparando o Kokoro…)":"Preparando a voz Kokoro…"}
 
@@ -4818,7 +4826,7 @@ function frasesDe(texto){
 function revelar(b,base,frase,segundos){
   return new Promise(function(res){
     if(!b){res();return}
-    var total=frase.length,dur=Math.max(280,Math.min(segundos*1000,total*95)),inicio=null,mostrado=-1;
+    var total=frase.length,dur=Math.max(280,Math.min(segundos*1000,total*95)),inicio=null,mostrado=-1,minhaGeracao=geracaoFala;
     function desenha(n){
       if(n===mostrado)return;mostrado=n;
       b.innerHTML="";
@@ -4828,7 +4836,7 @@ function revelar(b,base,frase,segundos){
     }
     desenha(0);
     function tick(agora){
-      if(pararFala){b.textContent=base+frase;res();return}
+      if(pararFala||minhaGeracao!==geracaoFala){b.textContent=base+frase;res();return}
       if(inicio===null)inicio=agora;
       var p=Math.min(1,(agora-inicio)/dur);
       var suave=p*0.7+(p*p*(3-2*p))*0.3;
@@ -4844,6 +4852,7 @@ function tocarAudio(blob){
     var url=URL.createObjectURL(blob);
     audioAtual=new Audio(url);
     audioAtual.onended=function(){URL.revokeObjectURL(url);res()};
+    audioAtual.onpause=function(){URL.revokeObjectURL(url);res()};
     audioAtual.onerror=function(){URL.revokeObjectURL(url);res()};
     audioAtual.play().catch(function(){res()});
   });
@@ -4887,8 +4896,16 @@ function carregarKokoro(){
    Kokoro se der, senão navegador. */
 function falar(texto,b){
   pararFala=false;falando=true;
+  var minhaFala=++geracaoFala;
+  textoFaladoAtual=texto;bolhaFalando=b;inicioFala=Date.now();
   var seg=Math.max(1.2,texto.length/15.5);
-  function fim(){falando=false;if(b)b.textContent=texto;rolar();status("");if(kokoro){vozEstado="kokoro";pintarVoz()}talvezOuvir()}
+  function fim(){
+    if(minhaFala!==geracaoFala)return;
+    falando=false;fimFala=Date.now();bolhaFalando=null;
+    if(b)b.textContent=texto;rolar();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"");
+    if(kokoro){vozEstado="kokoro";pintarVoz()}
+    if(modoTurno)garantirMic();
+  }
   function comNavegador(){
     if(vozEstado!=="preparando-navegador"){vozEstado="navegador";pintarVoz()}
     if(pararFala){fim();return}
@@ -4920,63 +4937,152 @@ function falar(texto,b){
     });
   });
 }
-function pararTudo(mostrarTudo){
-  pararFala=true;
+function pararTudo(){
+  pararFala=true;geracaoFala++;
   if("speechSynthesis" in window)speechSynthesis.cancel();
   if(audioAtual){try{audioAtual.pause()}catch(e){}}
-  falando=false;
+  if(falando&&bolhaFalando)bolhaFalando.textContent=textoFaladoAtual;
+  falando=false;fimFala=Date.now();bolhaFalando=null;
 }
-function enviar(texto){
+function enviar(texto,bolhaPronta){
   texto=(texto||"").trim();if(!texto)return;
-  bolha("me",texto);
+  if(bolhaPronta){bolhaPronta.textContent=texto;bolhaPronta.classList.remove("nvViva");rolar(true)}
+  else bolha("me",texto);
   historico.push({role:"user",content:texto});
+  var meuEnvio=++geracaoEnvio;
   status("Pensando…");
   fetch(ENDPOINT+"/conversar",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({messages:historico.slice(-12)})})
   .then(function(r){return r.json()})
   .then(function(j){
+    if(meuEnvio!==geracaoEnvio)return;
     var resp=(j&&j.reply)||"Não consegui pensar numa resposta agora. Tenta de novo?";
     historico.push({role:"assistant",content:resp});
-    status("");
     falar(resp,bolha("her",""));
   })
   .catch(function(){
-    status("");
+    if(meuEnvio!==geracaoEnvio)return;
     var resp="Não foi possível falar com o meu servidor agora. Confere sua internet e tenta de novo, tá?";
     falar(resp,bolha("her",""));
   });
 }
-function talvezOuvir(){if(aberto&&continuo&&!falando&&!ouvindo)setTimeout(ouvir,350)}
-function ouvir(){
-  if(!aberto||ouvindo||falando)return;
-  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(SR){
-    recog=new SR();recog.lang="pt-BR";recog.interimResults=true;recog.continuous=false;
-    var final="";
-    recog.onresult=function(e){
-      var parcial="";
-      for(var i=e.resultIndex;i<e.results.length;i++){
-        if(e.results[i].isFinal)final+=e.results[i][0].transcript;
-        else parcial+=e.results[i][0].transcript;
-      }
-      status("Ouvindo: "+(final+parcial));
-    };
-    recog.onerror=function(e){
-      ouvindo=false;pintarMic();
-      if(e.error==="not-allowed"||e.error==="service-not-allowed")
-        status("Preciso da permissão do microfone para te ouvir. Você também pode escrever aqui embaixo.");
-      else if(e.error!=="aborted")status("Não consegui te ouvir. Toca no microfone e tenta de novo, ou escreve.");
-    };
-    recog.onend=function(){
-      ouvindo=false;pintarMic();status("");
-      if(final.trim())enviar(final);
-    };
-    try{ouvindo=true;pintarMic();status("Estou ouvindo… pode falar");recog.start()}
-    catch(e){ouvindo=false;pintarMic()}
-  }else{
-    gravarETranscrever();
-  }
+function normalizar(t){
+  return (t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
 }
+/* Proteção contra eco: ignora transcrição que é a própria voz dela
+   voltando pelo microfone (igual/contida no que ela está falando ou
+   acabou de falar, ou com quase todas as palavras iguais). */
+function ehEco(t){
+  if(!falando&&Date.now()-fimFala>2500)return false;
+  var ref=normalizar(textoFaladoAtual),n=normalizar(t);
+  if(!n)return true;
+  if(!ref)return false;
+  if(ref.indexOf(n)>=0)return true;
+  var palavras=n.split(" "),conjunto={},iguais=0;
+  ref.split(" ").forEach(function(w){conjunto[w]=true});
+  palavras.forEach(function(w){if(conjunto[w])iguais++});
+  return palavras.length>=3&&iguais/palavras.length>=0.75;
+}
+function mostrarViva(texto){
+  if(!texto){if(bolhaViva){bolhaViva.remove();bolhaViva=null}return}
+  if(!bolhaViva){bolhaViva=bolha("me","");bolhaViva.classList.add("nvViva")}
+  bolhaViva.textContent=texto;rolar();
+}
+function agendarEnvio(){
+  if(timerEnvio)clearTimeout(timerEnvio);
+  timerEnvio=setTimeout(function(){
+    timerEnvio=null;
+    var texto=finalPendente.trim();finalPendente="";
+    if(!texto)return;
+    var b=bolhaViva;bolhaViva=null;
+    enviar(texto,b);
+    if(!continuo)desligarMic();
+  },850);
+}
+function aoOuvirResultado(e){
+  falhasRecog=0;
+  var parcial="";
+  for(var i=e.resultIndex;i<e.results.length;i++){
+    var trecho=e.results[i][0].transcript;
+    if(e.results[i].isFinal){
+      if(!ehEco(trecho))finalPendente+=(finalPendente?" ":"")+trecho.trim();
+    }else parcial+=trecho;
+  }
+  var aoVivo=(finalPendente+" "+parcial).trim();
+  /* Interrupção: a pessoa começou a falar por cima dela (fala de verdade,
+     não eco, e não nos primeiros instantes da fala dela). */
+  if(falando&&aoVivo&&!ehEco(aoVivo)&&normalizar(aoVivo).length>=4&&Date.now()-inicioFala>700){
+    pararTudo();
+    status("Pode falar, estou ouvindo…");
+  }
+  if(aoVivo&&!ehEco(aoVivo))mostrarViva(aoVivo);
+  else if(!finalPendente)mostrarViva("");
+  if(finalPendente&&!parcial.trim())agendarEnvio();
+  else if(timerEnvio){clearTimeout(timerEnvio);timerEnvio=null}
+}
+function iniciarRecog(){
+  if(!aberto||!micLigado||recogAtivo)return;
+  if(modoTurno&&falando)return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return;
+  recog=new SR();recog.lang="pt-BR";recog.interimResults=true;recog.continuous=true;
+  recog.onresult=aoOuvirResultado;
+  recog.onerror=function(e){
+    if(e.error==="not-allowed"||e.error==="service-not-allowed"){
+      micLigado=false;pintarMic();
+      status("Preciso da permissão do microfone para te ouvir. Você também pode escrever aqui embaixo.");
+    }
+    /* no-speech/network/aborted: o onend reinicia sozinho */
+  };
+  recog.onend=function(){
+    recogAtivo=false;pintarMic();
+    if(!aberto||!micLigado||parandoRecog)return;
+    var agora=Date.now();
+    if(agora-janelaFalhas>10000){janelaFalhas=agora;falhasRecog=0}
+    falhasRecog++;
+    /* Aparelho que não sustenta ouvir e falar ao mesmo tempo: degrada
+       para turno a turno, sem quebrar, e avisa de forma simpática. */
+    if(falhasRecog>6&&falando&&!modoTurno){
+      modoTurno=true;
+      status("Seu aparelho prefere um de cada vez: eu ouço assim que terminar de falar, tá?");
+      return;
+    }
+    setTimeout(iniciarRecog,Math.min(3000,300+falhasRecog*400));
+  };
+  try{
+    recog.start();recogAtivo=true;pintarMic();
+    if(!falando)status("🎙 Microfone ligado — pode falar, até por cima de mim");
+  }catch(e){recogAtivo=false;setTimeout(iniciarRecog,800)}
+}
+function garantirMic(){
+  if(!aberto||!micLigado)return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return; /* sem reconhecimento: reserva por gravação, turno a turno */
+  if(!micPreparado&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+    micPreparado=true;
+    /* Pede o microfone já com cancelamento de eco/ruído (ajuda ela a
+       não se ouvir); solta o stream e quem ouve é o reconhecimento. */
+    navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+    .then(function(stream){stream.getTracks().forEach(function(t){t.stop()});iniciarRecog()})
+    .catch(function(e){
+      if(e&&e.name==="NotAllowedError"){micLigado=false;pintarMic();
+        status("Preciso da permissão do microfone para te ouvir. Você também pode escrever aqui embaixo.");}
+      else iniciarRecog();
+    });
+    return;
+  }
+  iniciarRecog();
+}
+function ligarMic(){micLigado=true;pintarMic();garantirMic()}
+function desligarMic(){
+  micLigado=false;parandoRecog=true;
+  if(recog){try{recog.abort()}catch(e){}}
+  recogAtivo=false;parandoRecog=false;
+  if(timerEnvio){clearTimeout(timerEnvio);timerEnvio=null}
+  finalPendente="";mostrarViva("");pintarMic();
+}
+function talvezOuvir(){if(aberto&&continuo&&!micLigado)ligarMic();else garantirMic()}
 function gravarETranscrever(){
   if(!navigator.mediaDevices||!window.MediaRecorder){
     status("Este navegador não deixa eu ouvir. Escreve aqui embaixo que eu respondo falando.");
@@ -4987,7 +5093,7 @@ function gravarETranscrever(){
     gravador.ondataavailable=function(e){pedacos.push(e.data)};
     gravador.onstop=function(){
       stream.getTracks().forEach(function(t){t.stop()});
-      ouvindo=false;pintarMic();status("Entendendo o que você falou…");
+      pintarMic();status("Entendendo o que você falou…");
       var blob=new Blob(pedacos,{type:gravador.mimeType||"audio/webm"});
       var leitor=new FileReader();
       leitor.onload=function(){
@@ -5000,17 +5106,20 @@ function gravarETranscrever(){
       };
       leitor.readAsDataURL(blob);
     };
-    ouvindo=true;pintarMic();status("Estou ouvindo… toca no microfone de novo quando terminar");
+    micLigado=true;pintarMic();status("Estou ouvindo… toca no microfone de novo quando terminar");
     gravador.start();
     setTimeout(function(){if(gravador&&gravador.state==="recording")gravador.stop()},15000);
   }).catch(function(){
     status("Preciso da permissão do microfone para te ouvir. Você também pode escrever aqui embaixo.");
   });
 }
-function pintarMic(){var m=el("nvMic");if(m)m.classList.toggle("listening",ouvindo)}
+function pintarMic(){var m=el("nvMic");if(!m)return;
+  m.classList.toggle("listening",micLigado&&(recogAtivo||!!(gravador&&gravador.state==="recording")));
+  m.classList.toggle("off",!micLigado);
+  m.setAttribute("aria-label",micLigado?"Desligar o microfone":"Ligar o microfone")}
 function fechar(){
-  aberto=false;pararTudo();
-  if(recog){try{recog.abort()}catch(e){}}
+  aberto=false;pararTudo();desligarMic();
+  if(gravador&&gravador.state==="recording"){try{gravador.stop()}catch(e){}}
   var p=el("cloudPanel");if(p)p.remove();
 }
 function abrir(){
@@ -5051,25 +5160,25 @@ function abrir(){
   el("nvFechar").onclick=fechar;
   el("nvTabConversa").onclick=function(){trocarAba(true)};
   el("nvTabAjuda").onclick=function(){trocarAba(false)};
-  el("nvContinuo").onchange=function(e){continuo=e.target.checked;if(continuo)talvezOuvir()};
-  el("nvParar").onclick=function(){pararTudo();status("");talvezOuvir()};
+  el("nvContinuo").onchange=function(e){continuo=e.target.checked;if(continuo)ligarMic();else desligarMic()};
+  el("nvParar").onclick=function(){pararTudo();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"");garantirMic()};
   el("nvMudo").onclick=function(){mudo=!mudo;this.textContent=mudo?"Ligar voz":"Mudo";if(mudo)pararTudo()};
   el("nvEnviar").onclick=enviarTexto;
   el("nvTexto").addEventListener("keydown",function(e){if(e.key==="Enter")enviarTexto()});
   el("nvMic").onclick=function(){
-    if(gravador&&gravador.state==="recording"){gravador.stop();return}
-    if(ouvindo&&recog){try{recog.stop()}catch(e){}return}
-    pararTudo();ouvir();
+    if(gravador&&gravador.state==="recording"){gravador.stop();micLigado=false;pintarMic();return}
+    if(micLigado){desligarMic();status("Microfone desligado. Toca nele para ligar de novo.");return}
+    var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(SR)ligarMic();else gravarETranscrever();
   };
-  pintarVoz();
+  pintarVoz();pintarMic();
   carregarKokoro();
+  if(continuo)ligarMic();
   if(!jaCumprimentou){
     jaCumprimentou=true;
     var oi="Oi! Eu sou a nuvemzinha. Pode falar comigo, estou te ouvindo.";
     historico.push({role:"assistant",content:oi});
     falar(oi,bolha("her",""));
-  }else{
-    talvezOuvir();
   }
 }
 function trocarAba(conversa){
