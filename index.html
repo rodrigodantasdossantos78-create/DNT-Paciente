@@ -4794,8 +4794,20 @@ var micLigado=false, recogAtivo=false, parandoRecog=false, modoTurno=false;
 var bolhaViva=null, finalPendente="", timerEnvio=null, falhasRecog=0, janelaFalhas=0;
 var textoFaladoAtual="", bolhaFalando=null, inicioFala=0, fimFala=0, guardaAte=0;
 var geracaoFala=0, geracaoEnvio=0, micPreparado=false;
-var kokoro=null, kokoroFalhou=false, kokoroCarregando=null, vozEstado="preparando";
+/* Dois modelos da mesma voz: o leve (q8, uns 92 MB, padrão) e o
+   COMPLETO (fp32, uns 310 MB, o mesmo das amostras fluidas), que só
+   baixa se a pessoa escolher no seletor. Cada um tem seu estado e
+   fica em cache no aparelho; se o completo não aguentar no aparelho,
+   ela volta para o leve com aviso — nunca GPS sem escolher. */
+var kokoros={leve:null,completa:null};
+var kokoroFalhou={leve:false,completa:false};
+var kokoroCarregando={leve:null,completa:null};
+var vozEstado="preparando";
 var kokoroProgresso=null, kokoroMotivo="", esperandoVoz=false, preparoAdiado=false;
+var modeloVoz="leve";
+try{var _m=localStorage.getItem("nvModeloVoz");if(_m==="completa"||_m==="leve")modeloVoz=_m}catch(e){}
+function kokoroAtual(){return kokoros[modeloVoz]}
+function tamanhoModelo(){return modeloVoz==="completa"?"uns 310 MB":"uns 92 MB"}
 /* Vozes para escolher: três brasileiras humanizadas do Kokoro e a voz
    do aparelho (GPS). A escolha fica salva no aparelho. */
 var VOZES_NV=[["pf_dora","Dora (feminina)","humanizada"],["pm_alex","Alex (masculina)","humanizada"],["pm_santa","Santa (masculina)","humanizada"],["gps","Voz do aparelho (GPS)","rápida, robotizada"]];
@@ -4804,18 +4816,18 @@ try{var _v=localStorage.getItem("nvVozEscolhida");if(VOZES_NV.some(function(x){r
 function nomeVoz(){var f=VOZES_NV.filter(function(x){return x[0]===vozEscolhida})[0];return f?f[1]:"Dora (feminina)"}
 function selinhoPreparo(){
   var s=el("nvPreparo");
-  if(vozEscolhida==="gps"||kokoro||kokoroFalhou){if(s)s.remove();return}
+  if(vozEscolhida==="gps"||kokoroAtual()||kokoroFalhou[modeloVoz]){if(s)s.remove();return}
   if(!s){s=document.createElement("button");s.id="nvPreparo";s.type="button";
     s.onclick=function(){preparoAdiado=false;carregarKokoro()};
     document.body.appendChild(s)}
-  s.textContent=preparoAdiado?"☁️ Baixar a voz da nuvenzinha (uns 92 MB)":
-    "☁️ Preparando a voz da nuvenzinha"+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…");
+  s.textContent=preparoAdiado?"☁️ Baixar a voz da nuvenzinha ("+tamanhoModelo()+")":
+    "☁️ Preparando a voz "+(modeloVoz==="completa"?"completa ":"")+"da nuvenzinha"+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…");
 }
 function pintarVoz(){selinhoPreparo();
   if(esperandoVoz)status("Só um instante, estou preparando minha voz"+(kokoroProgresso!=null?" ("+kokoroProgresso+"%)":"")+"…");
   var v=el("nvVoz");if(!v)return;
   v.textContent=vozEscolhida==="gps"?"Voz: do aparelho (GPS) — escolhida por você"
-   :vozEstado==="kokoro"?"Voz: Kokoro ("+vozEscolhida+") — "+nomeVoz()+", humanizada"
+   :vozEstado==="kokoro"?(modeloVoz==="completa"?"Voz: Kokoro completo ("+vozEscolhida+") — "+nomeVoz()+", modelo inteiro":"Voz: Kokoro ("+vozEscolhida+") — "+nomeVoz()+", humanizada")
    :vozEstado==="navegador"?"Voz: do navegador (reserva"+(kokoroMotivo?": "+kokoroMotivo:"")+")"
    :vozEstado==="preparando-navegador"?"Voz: do navegador por enquanto (preparando a voz "+nomeVoz()+(kokoroProgresso!=null?" "+kokoroProgresso+"%":"…")+")"
    :"Preparando a voz "+nomeVoz()+(kokoroProgresso!=null?"… "+kokoroProgresso+"%":"…")}
@@ -4919,10 +4931,11 @@ function motivoKokoro(e){
   if(/wasm|webassembly/i.test(m))return "navegador sem WebAssembly";
   return m.slice(0,60)||"erro desconhecido";
 }
-function carregarKokoro(){
-  if(kokoro)return Promise.resolve(kokoro);
-  if(kokoroFalhou)return Promise.resolve(null);
-  if(kokoroCarregando)return kokoroCarregando;
+function carregarKokoro(modelo){
+  modelo=modelo||modeloVoz;
+  if(kokoros[modelo])return Promise.resolve(kokoros[modelo]);
+  if(kokoroFalhou[modelo])return Promise.resolve(null);
+  if(kokoroCarregando[modelo])return kokoroCarregando[modelo];
   vozEstado="preparando";preparoAdiado=false;pintarVoz();
   if(aberto)status("Preparando minha voz bonita… na primeira vez demora um pouquinho e fica guardada no aparelho.");
   /* CAUSA do "voz de GPS": o kokoro-js só aceita as vozes em inglês no
@@ -4931,14 +4944,14 @@ function carregarKokoro(){
      do navegador. Correção: fonemizar o português com o espeak-ng
      pt-BR (pacote ephone) e gerar direto pelos fonemas
      (generate_from_ids), que aceita a pf_dora. */
-  kokoroCarregando=Promise.all([
+  kokoroCarregando[modelo]=Promise.all([
     import("https://esm.sh/kokoro-js@1.2.1"),
     import("https://esm.sh/ephone@1.0.2")
   ]).then(function(mods){
     var mod=mods[0],eph=mods[1];
     return Promise.all([
       mod.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{
-        dtype:"q8",device:"wasm",
+        dtype:modelo==="completa"?"fp32":"q8",device:"wasm",
         progress_callback:function(p){
           if(p&&p.status==="progress"&&p.total){
             kokoroProgresso=Math.min(99,Math.round(100*p.loaded/p.total));pintarVoz();
@@ -4947,17 +4960,17 @@ function carregarKokoro(){
       eph.default(eph.roa)
     ]).then(function(par){
       var tts=par[0],fon=par[1];fon.setVoice("pt-BR");
-      kokoro={tts:tts,fon:fon};kokoroProgresso=null;
-      vozEstado="kokoro";pintarVoz();
-      if(!falando&&aberto)status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"")
-      return kokoro;
+      kokoros[modelo]={tts:tts,fon:fon,modelo:modelo};kokoroProgresso=null;
+      if(modelo===modeloVoz){vozEstado="kokoro";pintarVoz();
+        if(!falando&&aberto)status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"")}
+      return kokoros[modelo];
     });
   }).catch(function(e){
-    kokoroFalhou=true;kokoroCarregando=null;kokoroProgresso=null;
-    kokoroMotivo=motivoKokoro(e);vozEstado="navegador";pintarVoz();
+    kokoroFalhou[modelo]=true;kokoroCarregando[modelo]=null;kokoroProgresso=null;
+    if(modelo===modeloVoz){kokoroMotivo=motivoKokoro(e);vozEstado="navegador";pintarVoz()}
     return null;
   });
-  return kokoroCarregando;
+  return kokoroCarregando[modelo];
 }
 /* Prepara o texto para a voz: tira símbolos que o fonemizador lê de
    forma estranha e garante pontuação final para a entonação fechar
@@ -5009,7 +5022,7 @@ function falar(texto,b){
     if(recog&&recogAtivo){try{recog.abort()}catch(e){}recogAtivo=false}
     setTimeout(function(){if(aberto&&micLigado)iniciarRecog()},850);
     if(b)b.textContent=texto;rolar();status(micLigado?"🎙 Microfone ligado — pode falar, até por cima de mim":"");
-    if(kokoro&&vozEscolhida!=="gps"){vozEstado="kokoro";pintarVoz()}
+    if(kokoroAtual()&&vozEscolhida!=="gps"){vozEstado="kokoro";pintarVoz()}
     if(modoTurno)garantirMic();
   }
   function comNavegador(){
@@ -5042,23 +5055,46 @@ function falar(texto,b){
             revelar(b,meuBase+(meuBase?" ":""),frase,Math.max(.8,d-.15))]);
         }).then(passo);
       }).catch(function(e){
-        kokoroFalhou=true;kokoro=null;kokoroCarregando=null;
-        kokoroMotivo=motivoKokoro(e);vozEstado="navegador";pintarVoz();
-        if(!pararFala&&minhaFala===geracaoFala)comNavegador();else fim();
+        kokoroFalhou[k.modelo]=true;kokoros[k.modelo]=null;kokoroCarregando[k.modelo]=null;
+        kokoroMotivo=motivoKokoro(e);
+        if(pararFala||minhaFala!==geracaoFala){fim();return}
+        /* Modelo completo não aguentou neste aparelho: volta para a
+           voz leve (baixa se precisar) em vez de cair para a GPS. */
+        if(k.modelo==="completa"){
+          status("A voz completa pesou neste aparelho — voltando para a voz leve…");
+          carregarKokoro("leve").then(function(kl){
+            if(pararFala||minhaFala!==geracaoFala){fim();return}
+            if(kl){modeloVoz="leve";try{localStorage.setItem("nvModeloVoz","leve")}catch(e2){}
+              var r=document.querySelector('input[name="nvModeloOpcao"][value="leve"]');if(r)r.checked=true;
+              comKokoro(kl)}
+            else{vozEstado="navegador";pintarVoz();comNavegador()}
+          });
+        }else{vozEstado="navegador";pintarVoz();comNavegador()}
       });
     }
     passo();
   }
-  if(kokoro){comKokoro(kokoro);return}
-  if(kokoroFalhou){comNavegador();return}
+  if(kokoroAtual()){comKokoro(kokoroAtual());return}
+  if(kokoroFalhou[modeloVoz]&&modeloVoz!=="completa"){comNavegador();return}
   /* Kokoro ainda preparando: espera ele ficar pronto em vez de falar
      com a voz de GPS — GPS só se a pessoa escolheu, ou se a preparação
      falhar de verdade (aí a reserva entra com o motivo no indicador). */
   vozEstado="preparando";esperandoVoz=true;pintarVoz();
   carregarKokoro().then(function(k){
-    esperandoVoz=false;
-    if(pararFala||minhaFala!==geracaoFala){fim();return}
-    if(k)comKokoro(k);else comNavegador();
+    if(pararFala||minhaFala!==geracaoFala){esperandoVoz=false;fim();return}
+    if(k){esperandoVoz=false;comKokoro(k);return}
+    /* Completa falhou ao baixar/preparar: tenta a leve antes da reserva. */
+    if(modeloVoz==="completa"){
+      status("A voz completa não preparou aqui — voltando para a voz leve…");
+      carregarKokoro("leve").then(function(kl){
+        esperandoVoz=false;
+        if(pararFala||minhaFala!==geracaoFala){fim();return}
+        if(kl){modeloVoz="leve";try{localStorage.setItem("nvModeloVoz","leve")}catch(e2){}
+          var r=document.querySelector('input[name="nvModeloOpcao"][value="leve"]');if(r)r.checked=true;
+          comKokoro(kl)}
+        else comNavegador();
+      });
+    }else{esperandoVoz=false;comNavegador()}
   });
 }
 function pararTudo(){
@@ -5290,6 +5326,9 @@ function abrir(){
   +'<div id="nvAreaAjuda" style="display:none"><div style="display:grid;gap:8px">'
   +'<div class="nvVozSel"><strong>Voz da nuvenzinha</strong><small>Escolhe a voz dela. Ao trocar, ela fala uma frase de amostra na voz nova e a escolha fica salva neste aparelho.</small>'
   +VOZES_NV.map(function(v){return '<label class="nvVozOp"><input type="radio" name="nvVozOpcao" value="'+v[0]+'"'+(vozEscolhida===v[0]?" checked":"")+'><span>'+v[1]+'<em>'+v[2]+"</em></span></label>"}).join("")
+  +'<small style="margin-top:4px">Qualidade da voz humanizada:</small>'
+  +'<label class="nvVozOp"><input type="radio" name="nvModeloOpcao" value="leve"'+(modeloVoz==="leve"?" checked":"")+'><span>Voz leve<em>baixa uns 92 MB uma vez, roda em qualquer celular</em></span></label>'
+  +'<label class="nvVozOp"><input type="radio" name="nvModeloOpcao" value="completa"'+(modeloVoz==="completa"?" checked":"")+'><span>Voz completa (modelo inteiro)<em>baixa uns 310 MB uma vez, a mais fluida — pode demorar e pesar no celular; dá para voltar para a leve quando quiser</em></span></label>'
   +"</div>"
   +'<button class="btn block" data-act="guide">'+icon("book-open",16)+"Me ensina a usar</button>"
   +'<button class="btn block" data-act="cloudTip">'+icon("sparkles",16)+"Dica desta tela</button>"
@@ -5321,13 +5360,29 @@ function abrir(){
       vozEscolhida=r.value;
       try{localStorage.setItem("nvVozEscolhida",vozEscolhida)}catch(e){}
       mudo=false;var bm=el("nvMudo");if(bm)bm.textContent="Mudo";
-      if(vozEscolhida!=="gps"&&kokoroFalhou){kokoroFalhou=false;kokoroMotivo=""}
+      if(vozEscolhida!=="gps"&&kokoroFalhou[modeloVoz]){kokoroFalhou[modeloVoz]=false;kokoroMotivo=""}
       pintarVoz();trocarAba(true);pararTudo();
       var amostra="Oi! Agora eu falo assim. Gostou?";
       falar(amostra,bolha("her",""));
     };
   });
-  if(kokoroFalhou){kokoroFalhou=false;kokoroMotivo=""}
+  document.querySelectorAll('input[name="nvModeloOpcao"]').forEach(function(r){
+    r.onchange=function(){
+      if(!r.checked)return;
+      modeloVoz=r.value;
+      try{localStorage.setItem("nvModeloVoz",modeloVoz)}catch(e){}
+      if(kokoroFalhou[modeloVoz]){kokoroFalhou[modeloVoz]=false;kokoroMotivo=""}
+      mudo=false;var bm=el("nvMudo");if(bm)bm.textContent="Mudo";
+      if(vozEscolhida==="gps"){vozEscolhida="pf_dora";try{localStorage.setItem("nvVozEscolhida",vozEscolhida)}catch(e){}
+        var rv=document.querySelector('input[name="nvVozOpcao"][value="pf_dora"]');if(rv)rv.checked=true}
+      pintarVoz();trocarAba(true);pararTudo();
+      if(modeloVoz==="completa"&&!kokoros.completa)
+        status("Baixando a voz completa (uns 310 MB)… na primeira vez pode demorar, depois fica guardada no aparelho.");
+      var amostra=modeloVoz==="completa"?"Oi! Agora eu falo com a voz completa. Gostou?":"Oi! Agora eu falo assim. Gostou?";
+      falar(amostra,bolha("her",""));
+    };
+  });
+  if(kokoroFalhou[modeloVoz]){kokoroFalhou[modeloVoz]=false;kokoroMotivo=""}
   if(vozEscolhida!=="gps")carregarKokoro();
   if(continuo)ligarMic();
   if(!jaCumprimentou){
